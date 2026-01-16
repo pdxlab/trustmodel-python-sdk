@@ -28,26 +28,26 @@ class TestModelsEndpoint:
                     "model_identifier": "gpt-4",
                     "vendor_identifier": "openai",
                     "available_via_trust_model_key": True,
-                    "available_via_byok": True
+                    "available_via_byok": True,
                 },
                 {
                     "name": "Claude 3 Sonnet",
                     "model_identifier": "claude-3-sonnet-20240229",
                     "vendor_identifier": "anthropic",
                     "available_via_trust_model_key": True,
-                    "available_via_byok": False
-                }
+                    "available_via_byok": False,
+                },
             ],
             "api_key_sources": {
                 "trust_model_key_available": True,
                 "byok_vendors": ["openai"],
-                "total_byok_vendors": 1
-            }
+                "total_byok_vendors": 1,
+            },
         }
 
     def test_list_models(self, client, mock_models_response):
         """Test listing available models."""
-        with patch.object(client, 'get', return_value=mock_models_response) as mock_get:
+        with patch.object(client, "get", return_value=mock_models_response) as mock_get:
             models, api_sources = client.models.list()
 
             mock_get.assert_called_once_with("/sdk/v1/models/")
@@ -70,19 +70,39 @@ class TestModelsEndpoint:
 
     def test_get_model_found(self, client, mock_models_response):
         """Test getting a specific model that exists."""
-        with patch.object(client.models, 'list', return_value=(
-            [
-                Mock(vendor_identifier="openai", model_identifier="gpt-4", name="GPT-4"),
-                Mock(vendor_identifier="anthropic", model_identifier="claude-3", name="Claude 3")
-            ],
-            Mock()
-        )):
+        from trustmodel.models.models import Model
+
+        mock_model = Model(
+            name="GPT-4",
+            model_identifier="gpt-4",
+            vendor_identifier="openai",
+            available_via_trust_model_key=True,
+            available_via_byok=True,
+        )
+
+        with patch.object(
+            client.models,
+            "list",
+            return_value=(
+                [
+                    mock_model,
+                    Model(
+                        name="Claude 3",
+                        model_identifier="claude-3",
+                        vendor_identifier="anthropic",
+                        available_via_trust_model_key=True,
+                        available_via_byok=False,
+                    ),
+                ],
+                Mock(),
+            ),
+        ):
             model = client.models.get("openai", "gpt-4")
             assert model.name == "GPT-4"
 
     def test_get_model_not_found(self, client):
         """Test getting a model that doesn't exist."""
-        with patch.object(client.models, 'list', return_value=([], Mock())):
+        with patch.object(client.models, "list", return_value=([], Mock())):
             with pytest.raises(ModelNotFoundError) as exc_info:
                 client.models.get("nonexistent", "model")
 

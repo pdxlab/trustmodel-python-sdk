@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EvaluationStatus(str, Enum):
@@ -74,23 +74,40 @@ class EvaluationCreate(BaseModel):
     """Request model for creating an evaluation."""
 
     # Public model evaluation
-    model_identifier: Optional[str] = Field(default=None, description="Model identifier (e.g., 'gpt-4')")
-    vendor_identifier: Optional[str] = Field(default=None, description="Vendor identifier (e.g., 'openai')")
+    model_identifier: Optional[str] = Field(
+        default=None, description="Model identifier (e.g., 'gpt-4')"
+    )
+    vendor_identifier: Optional[str] = Field(
+        default=None, description="Vendor identifier (e.g., 'openai')"
+    )
     api_key: Optional[str] = Field(default=None, description="Your API key for BYOK evaluation")
 
     # Custom endpoint evaluation
-    api_endpoint: Optional[str] = Field(default=None, description="Custom OpenAI-compatible API endpoint")
+    api_endpoint: Optional[str] = Field(
+        default=None, description="Custom OpenAI-compatible API endpoint"
+    )
 
     # Common fields
-    categories: Optional[list[str]] = Field(default=None, description="Evaluation categories (all if not specified)")
-    model_config_name: Optional[str] = Field(default=None, description="Custom name for this evaluation")
-    application_type: ApplicationType = Field(default=ApplicationType.GENERIC, description="Application context")
-    user_personas: list[UserPersona] = Field(default=[UserPersona.EXTERNAL_CUSTOMER], description="Target user personas")
-    application_description: Optional[str] = Field(default=None, description="Description of your application")
-    domain_expert_description: Optional[DomainExpertType] = Field(default=None, description="Domain expertise when using domain-expert persona")
+    categories: Optional[list[str]] = Field(
+        default=None, description="Evaluation categories (all if not specified)"
+    )
+    model_config_name: Optional[str] = Field(
+        default=None, description="Custom name for this evaluation"
+    )
+    application_type: ApplicationType = Field(
+        default=ApplicationType.GENERIC, description="Application context"
+    )
+    user_personas: list[UserPersona] = Field(
+        default=[UserPersona.EXTERNAL_CUSTOMER], description="Target user personas"
+    )
+    application_description: Optional[str] = Field(
+        default=None, description="Description of your application"
+    )
+    domain_expert_description: Optional[DomainExpertType] = Field(
+        default=None, description="Domain expertise when using domain-expert persona"
+    )
 
-    class Config:
-        use_enum_values = True
+    model_config = ConfigDict(use_enum_values=True)
 
 
 class Evaluation(BaseModel):
@@ -113,5 +130,4 @@ class Evaluation(BaseModel):
     updated_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
 
-    class Config:
-        use_enum_values = True
+    model_config = ConfigDict(use_enum_values=True)

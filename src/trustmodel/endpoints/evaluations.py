@@ -2,7 +2,7 @@
 Evaluations endpoint wrapper for the TrustModel SDK.
 """
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from ..models.evaluation import Evaluation
 from ..utils.validation import validate_categories
@@ -28,7 +28,7 @@ class EvaluationsEndpoint:
         api_key: Optional[str] = None,
         categories: Optional[list[str]] = None,
         model_config_name: Optional[str] = None,
-        **kwargs
+        **kwargs: Any,
     ) -> Evaluation:
         """
         Create a new model evaluation.
@@ -66,7 +66,7 @@ class EvaluationsEndpoint:
         validate_categories(categories)
 
         # Build request data
-        request_data = {
+        request_data: dict[str, Any] = {
             "model_identifier": model_identifier,
             "vendor_identifier": vendor_identifier,
         }
@@ -95,7 +95,7 @@ class EvaluationsEndpoint:
         model_identifier: str,
         model_name: Optional[str] = None,
         model_config_name: Optional[str] = None,
-        **kwargs
+        **kwargs: Any,
     ) -> Evaluation:
         """
         Create an evaluation for a custom OpenAI-compatible endpoint.
@@ -119,7 +119,7 @@ class EvaluationsEndpoint:
             ...     model_name="My Custom Model"
             ... )
         """
-        request_data = {
+        request_data: dict[str, Any] = {
             "api_endpoint": api_endpoint,
             "api_key": api_key,
             "model_identifier": model_identifier,
@@ -238,6 +238,8 @@ class EvaluationsEndpoint:
                 return evaluation
 
             if time.time() - start_time > timeout:
-                raise TimeoutError(f"Evaluation {evaluation_id} did not complete within {timeout} seconds")
+                raise TimeoutError(
+                    f"Evaluation {evaluation_id} did not complete within {timeout} seconds"
+                )
 
             time.sleep(poll_interval)

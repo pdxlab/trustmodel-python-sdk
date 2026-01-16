@@ -10,11 +10,13 @@ import pytest
 @pytest.fixture
 def mock_response():
     """Create a mock HTTP response."""
+
     def _mock_response(status_code=200, json_data=None):
         mock_resp = Mock()
         mock_resp.status_code = status_code
         mock_resp.json.return_value = json_data or {}
         return mock_resp
+
     return _mock_response
 
 
@@ -26,7 +28,7 @@ def sample_model():
         "model_identifier": "gpt-4",
         "vendor_identifier": "openai",
         "available_via_trust_model_key": True,
-        "available_via_byok": True
+        "available_via_byok": True,
     }
 
 
@@ -45,7 +47,7 @@ def sample_evaluation():
         "overall_score": None,
         "scores": [],
         "categories": ["safety"],
-        "created_at": "2024-01-01T00:00:00Z"
+        "created_at": "2024-01-01T00:00:00Z",
     }
 
 
@@ -58,5 +60,5 @@ def sample_credits():
         "credit_limit": 1000,
         "credits_used": 250,
         "credits_remaining": 750,
-        "status": "active"
+        "status": "active",
     }

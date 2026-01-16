@@ -80,12 +80,14 @@ class TrustModelClient:
         self._session.mount("https://", adapter)
 
         # Set default headers
-        self._session.headers.update({
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json",
-            "User-Agent": user_agent or "trustmodel-python-sdk/0.1.0",
-            "Accept": "application/json",
-        })
+        self._session.headers.update(
+            {
+                "Authorization": f"Bearer {self._api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": user_agent or "trustmodel-python-sdk/0.1.0",
+                "Accept": "application/json",
+            }
+        )
 
         # Initialize endpoint handlers
         self.models = ModelsEndpoint(self)
@@ -156,7 +158,7 @@ class TrustModelClient:
 
         # Handle successful responses
         if 200 <= response.status_code < 300:
-            return response_data
+            return dict(response_data)
 
         # Handle error responses
         error_message = response_data.get("detail", f"HTTP {response.status_code}")
@@ -165,8 +167,7 @@ class TrustModelClient:
         # Authentication errors
         if response.status_code == 401:
             raise AuthenticationError(
-                "Invalid API key. Please check your API key and try again.",
-                response=response_data
+                "Invalid API key. Please check your API key and try again.", response=response_data
             )
 
         # Rate limiting

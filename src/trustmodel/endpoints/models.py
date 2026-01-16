@@ -76,12 +76,9 @@ class ModelsEndpoint:
         models, _ = self.list()
 
         for model in models:
-            if (model.vendor_identifier == vendor and
-                model.model_identifier == identifier):
+            if model.vendor_identifier == vendor and model.model_identifier == identifier:
                 return model
 
         from ..exceptions import ModelNotFoundError
-        raise ModelNotFoundError(
-            f"Model not found: {vendor}/{identifier}",
-            status_code=404
-        )
+
+        raise ModelNotFoundError(f"Model not found: {vendor}/{identifier}", status_code=404)

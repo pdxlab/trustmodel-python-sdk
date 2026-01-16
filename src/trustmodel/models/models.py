@@ -2,14 +2,15 @@
 Model-related data models.
 """
 
-
 from pydantic import BaseModel, Field
 
 
 class APIKeySource(BaseModel):
     """Information about API key sources for model evaluation."""
 
-    trust_model_key_available: bool = Field(..., description="Whether TrustModel platform key is available")
+    trust_model_key_available: bool = Field(
+        ..., description="Whether TrustModel platform key is available"
+    )
     byok_vendors: list[str] = Field(default_factory=list, description="Vendors where user has BYOK")
     total_byok_vendors: int = Field(..., description="Total number of BYOK vendors")
 

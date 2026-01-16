@@ -31,7 +31,7 @@ class TestTrustModelClient:
             api_key="tm_test_key",
             base_url="https://staging.trustmodel.ai",
             timeout=120,
-            max_retries=5
+            max_retries=5,
         )
         assert client._base_url == "https://staging.trustmodel.ai"
         assert client._timeout == 120
@@ -47,10 +47,10 @@ class TestTrustModelClient:
     def test_client_has_endpoint_handlers(self):
         """Test client has all endpoint handlers."""
         client = trustmodel.TrustModelClient(api_key="tm_test_key")
-        assert hasattr(client, 'models')
-        assert hasattr(client, 'evaluations')
-        assert hasattr(client, 'credits')
-        assert hasattr(client, 'config')
+        assert hasattr(client, "models")
+        assert hasattr(client, "evaluations")
+        assert hasattr(client, "credits")
+        assert hasattr(client, "config")
 
     def test_context_manager(self):
         """Test client works as context manager."""
@@ -58,7 +58,7 @@ class TestTrustModelClient:
             assert client._api_key == "tm_test_key"
         # Should not raise any errors when exiting context
 
-    @patch('trustmodel.client.requests.Session.request')
+    @patch("trustmodel.client.requests.Session.request")
     def test_successful_request(self, mock_request):
         """Test successful API request."""
         mock_response = Mock()
@@ -72,7 +72,7 @@ class TestTrustModelClient:
         assert result == {"test": "data"}
         mock_request.assert_called_once()
 
-    @patch('trustmodel.client.requests.Session.request')
+    @patch("trustmodel.client.requests.Session.request")
     def test_authentication_error(self, mock_request):
         """Test authentication error handling."""
         mock_response = Mock()
@@ -87,7 +87,7 @@ class TestTrustModelClient:
 
         assert "Invalid API key" in str(exc_info.value)
 
-    @patch('trustmodel.client.requests.Session.request')
+    @patch("trustmodel.client.requests.Session.request")
     def test_insufficient_credits_error(self, mock_request):
         """Test insufficient credits error handling."""
         mock_response = Mock()
@@ -96,7 +96,7 @@ class TestTrustModelClient:
             "detail": "Insufficient credits",
             "code": "insufficient_credits",
             "credits_required": 5,
-            "credits_remaining": 2
+            "credits_remaining": 2,
         }
         mock_request.return_value = mock_response
 
@@ -110,15 +110,12 @@ class TestTrustModelClient:
         assert error.credits_remaining == 2
         assert error.status_code == 402
 
-    @patch('trustmodel.client.requests.Session.request')
+    @patch("trustmodel.client.requests.Session.request")
     def test_api_error(self, mock_request):
         """Test general API error handling."""
         mock_response = Mock()
         mock_response.status_code = 400
-        mock_response.json.return_value = {
-            "detail": "Bad request",
-            "code": "validation_error"
-        }
+        mock_response.json.return_value = {"detail": "Bad request", "code": "validation_error"}
         mock_request.return_value = mock_response
 
         client = trustmodel.TrustModelClient(api_key="tm_test_key")
@@ -130,7 +127,7 @@ class TestTrustModelClient:
         assert error.status_code == 400
         assert error.error_code == "validation_error"
 
-    @patch('trustmodel.client.requests.Session.request')
+    @patch("trustmodel.client.requests.Session.request")
     def test_server_error(self, mock_request):
         """Test server error handling."""
         mock_response = Mock()

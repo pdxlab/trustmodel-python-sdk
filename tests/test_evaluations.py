@@ -33,7 +33,7 @@ class TestEvaluationsEndpoint:
             "overall_score": None,
             "scores": [],
             "categories": ["safety", "bias"],
-            "created_at": "2024-01-01T00:00:00Z"
+            "created_at": "2024-01-01T00:00:00Z",
         }
 
     @pytest.fixture
@@ -53,19 +53,19 @@ class TestEvaluationsEndpoint:
                     "overall_score": 0.85,
                     "scores": [],
                     "categories": ["safety"],
-                    "created_at": "2024-01-01T00:00:00Z"
+                    "created_at": "2024-01-01T00:00:00Z",
                 }
             ]
         }
 
     def test_create_evaluation(self, client, mock_evaluation_response):
         """Test creating a new evaluation."""
-        with patch.object(client, 'post', return_value=mock_evaluation_response) as mock_post:
+        with patch.object(client, "post", return_value=mock_evaluation_response) as mock_post:
             evaluation = client.evaluations.create(
                 model_identifier="gpt-4",
                 vendor_identifier="openai",
                 categories=["safety", "bias"],
-                model_config_name="Test Evaluation"
+                model_config_name="Test Evaluation",
             )
 
             # Check that the request was made correctly
@@ -86,11 +86,9 @@ class TestEvaluationsEndpoint:
 
     def test_create_evaluation_with_api_key(self, client, mock_evaluation_response):
         """Test creating evaluation with BYOK API key."""
-        with patch.object(client, 'post', return_value=mock_evaluation_response) as mock_post:
+        with patch.object(client, "post", return_value=mock_evaluation_response) as mock_post:
             client.evaluations.create(
-                model_identifier="gpt-4",
-                vendor_identifier="openai",
-                api_key="sk-test-key"
+                model_identifier="gpt-4", vendor_identifier="openai", api_key="sk-test-key"
             )
 
             request_data = mock_post.call_args[1]["data"]
@@ -98,12 +96,12 @@ class TestEvaluationsEndpoint:
 
     def test_create_custom_endpoint_evaluation(self, client, mock_evaluation_response):
         """Test creating custom endpoint evaluation."""
-        with patch.object(client, 'post', return_value=mock_evaluation_response) as mock_post:
+        with patch.object(client, "post", return_value=mock_evaluation_response) as mock_post:
             client.evaluations.create_custom_endpoint(
                 api_endpoint="https://api.example.com/v1",
                 api_key="test-key",
                 model_identifier="custom-model",
-                model_name="Custom Model"
+                model_name="Custom Model",
             )
 
             request_data = mock_post.call_args[1]["data"]
@@ -115,7 +113,7 @@ class TestEvaluationsEndpoint:
 
     def test_list_evaluations(self, client, mock_evaluations_list_response):
         """Test listing evaluations."""
-        with patch.object(client, 'get', return_value=mock_evaluations_list_response) as mock_get:
+        with patch.object(client, "get", return_value=mock_evaluations_list_response) as mock_get:
             evaluations = client.evaluations.list()
 
             mock_get.assert_called_once_with("/sdk/v1/evaluations/", params={})
@@ -127,14 +125,14 @@ class TestEvaluationsEndpoint:
 
     def test_list_evaluations_with_filter(self, client, mock_evaluations_list_response):
         """Test listing evaluations with status filter."""
-        with patch.object(client, 'get', return_value=mock_evaluations_list_response) as mock_get:
+        with patch.object(client, "get", return_value=mock_evaluations_list_response) as mock_get:
             client.evaluations.list(status="completed")
 
             mock_get.assert_called_once_with("/sdk/v1/evaluations/", params={"status": "completed"})
 
     def test_get_evaluation(self, client, mock_evaluation_response):
         """Test getting a specific evaluation."""
-        with patch.object(client, 'get', return_value=mock_evaluation_response) as mock_get:
+        with patch.object(client, "get", return_value=mock_evaluation_response) as mock_get:
             evaluation = client.evaluations.get(123)
 
             mock_get.assert_called_once_with("/sdk/v1/evaluations/123/")
@@ -146,10 +144,10 @@ class TestEvaluationsEndpoint:
             "id": 123,
             "status": "running",
             "completion_percentage": 50,
-            "overall_score": None
+            "overall_score": None,
         }
 
-        with patch.object(client, 'get', return_value=mock_status_response) as mock_get:
+        with patch.object(client, "get", return_value=mock_status_response) as mock_get:
             status = client.evaluations.get_status(123)
 
             mock_get.assert_called_once_with("/sdk/v1/evaluations/123/status/")
@@ -163,11 +161,11 @@ class TestEvaluationsEndpoint:
         responses = [
             Mock(status=EvaluationStatus.PROCESSING, id=123),
             Mock(status=EvaluationStatus.RUNNING, id=123),
-            Mock(status=EvaluationStatus.COMPLETED, id=123, overall_score=0.85)
+            Mock(status=EvaluationStatus.COMPLETED, id=123, overall_score=0.85),
         ]
 
-        with patch.object(client.evaluations, 'get', side_effect=responses):
-            with patch('time.sleep'):  # Mock sleep to speed up test
+        with patch.object(client.evaluations, "get", side_effect=responses):
+            with patch("time.sleep"):  # Mock sleep to speed up test
                 result = client.evaluations.wait_for_completion(123, timeout=60, poll_interval=1)
 
                 assert result.status == EvaluationStatus.COMPLETED
@@ -178,8 +176,8 @@ class TestEvaluationsEndpoint:
         # Always return processing status
         mock_evaluation = Mock(status=EvaluationStatus.PROCESSING, id=123)
 
-        with patch.object(client.evaluations, 'get', return_value=mock_evaluation):
-            with patch('time.sleep'):
-                with patch('time.time', side_effect=[0, 10, 20, 70]):  # Simulate time progression
+        with patch.object(client.evaluations, "get", return_value=mock_evaluation):
+            with patch("time.sleep"):
+                with patch("time.time", side_effect=[0, 10, 20, 70]):  # Simulate time progression
                     with pytest.raises(TimeoutError):
                         client.evaluations.wait_for_completion(123, timeout=60, poll_interval=1)
