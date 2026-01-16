@@ -23,6 +23,7 @@ from .exceptions import (
     TrustModelError,
 )
 from .utils.validation import validate_api_key
+from .utils.version import get_user_agent
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ class TrustModelClient:
             {
                 "Authorization": f"Bearer {self._api_key}",
                 "Content-Type": "application/json",
-                "User-Agent": user_agent or "trustmodel-python-sdk/0.1.0",
+                "User-Agent": get_user_agent(user_agent),
                 "Accept": "application/json",
             }
         )

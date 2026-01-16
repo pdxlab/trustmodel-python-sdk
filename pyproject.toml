@@ -42,6 +42,9 @@ dev = [
     "mypy>=1.5.0",
     "ruff>=0.1.0",
     "types-requests>=2.25.0",
+    "bump2version>=1.0.1",
+    "importlib-metadata>=4.0.0; python_version<'3.8'",
+    "types-importlib-metadata>=4.0.0; python_version<'3.8'",
 ]
 docs = [
     "sphinx>=7.0.0",
