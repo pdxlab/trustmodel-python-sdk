@@ -9,7 +9,7 @@ try:
     from importlib.metadata import PackageNotFoundError, version
 except ImportError:
     # Python < 3.8 fallback
-    from importlib_metadata import (  # type: ignore[import-not-found, no-redef]
+    from importlib_metadata import (  # type: ignore[import-not-found, no-redef, assignment, unused-ignore]
         PackageNotFoundError,
         version,
     )
