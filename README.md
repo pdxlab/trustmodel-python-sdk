@@ -368,4 +368,6 @@ def evaluate():
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under a proprietary license - see the [LICENSE](LICENSE) file for details.
+
+**Important**: This SDK is provided exclusively for use with TrustModel's official API services. Modification, redistribution, or reverse engineering is prohibited.
