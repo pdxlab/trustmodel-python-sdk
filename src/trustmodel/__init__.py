@@ -7,12 +7,12 @@ Provides a simple interface to evaluate AI models and retrieve results.
 
 from .client import TrustModelClient
 from .exceptions import (
-    TrustModelError,
-    AuthenticationError,
     APIError,
-    RateLimitError,
-    ValidationError,
+    AuthenticationError,
     InsufficientCreditsError,
+    RateLimitError,
+    TrustModelError,
+    ValidationError,
 )
 
 __version__ = "0.1.0"

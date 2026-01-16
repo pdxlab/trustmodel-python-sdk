@@ -2,17 +2,17 @@
 Data models and types for the TrustModel SDK.
 """
 
+from .credits import Credits
 from .evaluation import (
-    Evaluation,
-    EvaluationCreate,
-    EvaluationStatus,
-    EvaluationScore,
-    EvaluationConfig,
     ApplicationType,
+    Evaluation,
+    EvaluationConfig,
+    EvaluationCreate,
+    EvaluationScore,
+    EvaluationStatus,
     UserPersona,
 )
-from .models import Model, APIKeySource
-from .credits import Credits
+from .models import APIKeySource, Model
 
 __all__ = [
     "Evaluation",

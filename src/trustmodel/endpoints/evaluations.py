@@ -2,9 +2,9 @@
 Evaluations endpoint wrapper for the TrustModel SDK.
 """
 
-from typing import List, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
-from ..models.evaluation import Evaluation, EvaluationCreate
+from ..models.evaluation import Evaluation
 from ..utils.validation import validate_categories
 
 if TYPE_CHECKING:
@@ -26,7 +26,7 @@ class EvaluationsEndpoint:
         model_identifier: str,
         vendor_identifier: str,
         api_key: Optional[str] = None,
-        categories: Optional[List[str]] = None,
+        categories: Optional[list[str]] = None,
         model_config_name: Optional[str] = None,
         **kwargs
     ) -> Evaluation:
@@ -140,7 +140,7 @@ class EvaluationsEndpoint:
         response = self._client.post("/sdk/v1/evaluate/", data=request_data)
         return Evaluation(**response)
 
-    def list(self, status: Optional[str] = None) -> List[Evaluation]:
+    def list(self, status: Optional[str] = None) -> list[Evaluation]:
         """
         List all evaluations created with this API key.
 

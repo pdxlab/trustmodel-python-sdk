@@ -2,13 +2,13 @@
 Custom exceptions for the TrustModel SDK.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 
 class TrustModelError(Exception):
     """Base exception for all TrustModel SDK errors."""
 
-    def __init__(self, message: str, response: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(self, message: str, response: Optional[dict[str, Any]] = None) -> None:
         self.message = message
         self.response = response
         super().__init__(message)
@@ -27,7 +27,7 @@ class APIError(TrustModelError):
         self,
         message: str,
         status_code: int,
-        response: Optional[Dict[str, Any]] = None,
+        response: Optional[dict[str, Any]] = None,
         error_code: Optional[str] = None,
     ) -> None:
         self.status_code = status_code
@@ -55,7 +55,7 @@ class InsufficientCreditsError(APIError):
         message: str,
         credits_required: int,
         credits_remaining: int,
-        response: Optional[Dict[str, Any]] = None,
+        response: Optional[dict[str, Any]] = None,
     ) -> None:
         self.credits_required = credits_required
         self.credits_remaining = credits_remaining

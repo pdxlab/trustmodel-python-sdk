@@ -2,7 +2,7 @@
 Configuration and validation endpoints for the TrustModel SDK.
 """
 
-from typing import Dict, Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..models.evaluation import EvaluationConfig
 
@@ -45,7 +45,7 @@ class ConfigEndpoint:
         api_endpoint: str,
         api_key: str,
         model_identifier: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Validate a custom OpenAI-compatible API endpoint.
 

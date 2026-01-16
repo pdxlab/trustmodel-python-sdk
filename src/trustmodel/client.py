@@ -4,27 +4,25 @@ Main client class for the TrustModel SDK.
 
 import json
 import logging
-import time
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 from urllib.parse import urljoin
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from .exceptions import (
-    TrustModelError,
-    AuthenticationError,
-    APIError,
-    RateLimitError,
-    InsufficientCreditsError,
-)
-from .endpoints.models import ModelsEndpoint
-from .endpoints.evaluations import EvaluationsEndpoint
-from .endpoints.credits import CreditsEndpoint
 from .endpoints.config import ConfigEndpoint
+from .endpoints.credits import CreditsEndpoint
+from .endpoints.evaluations import EvaluationsEndpoint
+from .endpoints.models import ModelsEndpoint
+from .exceptions import (
+    APIError,
+    AuthenticationError,
+    InsufficientCreditsError,
+    RateLimitError,
+    TrustModelError,
+)
 from .utils.validation import validate_api_key
-
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +83,7 @@ class TrustModelClient:
         self._session.headers.update({
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
-            "User-Agent": user_agent or f"trustmodel-python-sdk/0.1.0",
+            "User-Agent": user_agent or "trustmodel-python-sdk/0.1.0",
             "Accept": "application/json",
         })
 
@@ -99,9 +97,9 @@ class TrustModelClient:
         self,
         method: str,
         endpoint: str,
-        data: Optional[Dict[str, Any]] = None,
-        params: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        data: Optional[dict[str, Any]] = None,
+        params: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
         """
         Make an HTTP request to the TrustModel API.
 
@@ -129,16 +127,16 @@ class TrustModelClient:
                 params=params,
                 timeout=self._timeout,
             )
-        except requests.exceptions.Timeout:
-            raise TrustModelError("Request timed out")
-        except requests.exceptions.ConnectionError:
-            raise TrustModelError("Connection error - please check your internet connection")
+        except requests.exceptions.Timeout as e:
+            raise TrustModelError("Request timed out") from e
+        except requests.exceptions.ConnectionError as e:
+            raise TrustModelError("Connection error - please check your internet connection") from e
         except requests.exceptions.RequestException as e:
-            raise TrustModelError(f"Request failed: {str(e)}")
+            raise TrustModelError(f"Request failed: {str(e)}") from e
 
         return self._handle_response(response)
 
-    def _handle_response(self, response: requests.Response) -> Dict[str, Any]:
+    def _handle_response(self, response: requests.Response) -> dict[str, Any]:
         """
         Handle the API response and raise appropriate exceptions for errors.
 
@@ -217,19 +215,19 @@ class TrustModelClient:
             error_code=error_code,
         )
 
-    def get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def get(self, endpoint: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """Make a GET request."""
         return self._request("GET", endpoint, params=params)
 
-    def post(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def post(self, endpoint: str, data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """Make a POST request."""
         return self._request("POST", endpoint, data=data)
 
-    def put(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def put(self, endpoint: str, data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """Make a PUT request."""
         return self._request("PUT", endpoint, data=data)
 
-    def delete(self, endpoint: str) -> Dict[str, Any]:
+    def delete(self, endpoint: str) -> dict[str, Any]:
         """Make a DELETE request."""
         return self._request("DELETE", endpoint)
 

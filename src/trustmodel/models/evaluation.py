@@ -4,7 +4,8 @@ Evaluation-related data models.
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Optional, Union
+
 from pydantic import BaseModel, Field
 
 
@@ -54,19 +55,19 @@ class EvaluationScore(BaseModel):
     category: str
     score: float = Field(..., ge=0.0, le=1.0, description="Score between 0 and 1")
     max_score: float = Field(default=1.0, description="Maximum possible score")
-    details: Optional[Dict[str, Any]] = Field(default=None, description="Additional score details")
+    details: Optional[dict[str, Any]] = Field(default=None, description="Additional score details")
 
 
 class EvaluationConfig(BaseModel):
     """Configuration options for creating evaluations."""
 
-    application_types: List[Dict[str, str]]
-    user_personas: List[Dict[str, str]]
-    domain_expert_options: List[Dict[str, str]]
-    categories: List[str]
-    vendors: Dict[str, List[Dict[str, str]]]
+    application_types: list[dict[str, str]]
+    user_personas: list[dict[str, str]]
+    domain_expert_options: list[dict[str, str]]
+    categories: list[str]
+    vendors: dict[str, list[dict[str, str]]]
     credits_per_category: float
-    defaults: Dict[str, Union[str, List[str]]]
+    defaults: dict[str, Union[str, list[str]]]
 
 
 class EvaluationCreate(BaseModel):
@@ -81,10 +82,10 @@ class EvaluationCreate(BaseModel):
     api_endpoint: Optional[str] = Field(default=None, description="Custom OpenAI-compatible API endpoint")
 
     # Common fields
-    categories: Optional[List[str]] = Field(default=None, description="Evaluation categories (all if not specified)")
+    categories: Optional[list[str]] = Field(default=None, description="Evaluation categories (all if not specified)")
     model_config_name: Optional[str] = Field(default=None, description="Custom name for this evaluation")
     application_type: ApplicationType = Field(default=ApplicationType.GENERIC, description="Application context")
-    user_personas: List[UserPersona] = Field(default=[UserPersona.EXTERNAL_CUSTOMER], description="Target user personas")
+    user_personas: list[UserPersona] = Field(default=[UserPersona.EXTERNAL_CUSTOMER], description="Target user personas")
     application_description: Optional[str] = Field(default=None, description="Description of your application")
     domain_expert_description: Optional[DomainExpertType] = Field(default=None, description="Domain expertise when using domain-expert persona")
 
@@ -101,13 +102,13 @@ class Evaluation(BaseModel):
     vendor_identifier: str
     model_config_name: str
     application_type: ApplicationType
-    user_personas: List[str]
+    user_personas: list[str]
     application_description: Optional[str] = None
     domain_expert_description: Optional[str] = None
     completion_percentage: int = Field(..., ge=0, le=100)
     overall_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
-    scores: List[EvaluationScore] = Field(default_factory=list)
-    categories: List[str] = Field(default_factory=list)
+    scores: list[EvaluationScore] = Field(default_factory=list)
+    categories: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None

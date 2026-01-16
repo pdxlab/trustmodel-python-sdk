@@ -4,6 +4,7 @@ Input validation utilities.
 
 import re
 from typing import Optional
+
 from ..exceptions import ValidationError
 
 

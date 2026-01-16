@@ -2,8 +2,10 @@
 Tests for the models endpoint wrapper.
 """
 
-import pytest
 from unittest.mock import Mock, patch
+
+import pytest
+
 import trustmodel
 from trustmodel.exceptions import ModelNotFoundError
 

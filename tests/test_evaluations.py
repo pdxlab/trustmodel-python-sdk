@@ -2,8 +2,10 @@
 Tests for the evaluations endpoint wrapper.
 """
 
-import pytest
 from unittest.mock import Mock, patch
+
+import pytest
+
 import trustmodel
 from trustmodel.models.evaluation import EvaluationStatus
 

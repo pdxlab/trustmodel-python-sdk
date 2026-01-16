@@ -2,14 +2,16 @@
 Tests for the main TrustModelClient class.
 """
 
-import pytest
 from unittest.mock import Mock, patch
+
+import pytest
+
 import trustmodel
 from trustmodel.exceptions import (
-    AuthenticationError,
-    ValidationError,
     APIError,
+    AuthenticationError,
     InsufficientCreditsError,
+    ValidationError,
 )
 
 
