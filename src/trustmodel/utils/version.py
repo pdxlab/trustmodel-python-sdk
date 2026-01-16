@@ -4,7 +4,7 @@ Version utilities for the TrustModel SDK.
 
 import json
 import warnings
-from typing import Optional
+from typing import Any, Callable, Optional
 
 import requests
 
@@ -12,7 +12,10 @@ try:
     from importlib.metadata import PackageNotFoundError, version
 except ImportError:
     # Python < 3.8 fallback
-    from importlib_metadata import PackageNotFoundError, version
+    from importlib_metadata import (  # type: ignore[import-not-found, no-redef]
+        PackageNotFoundError,
+        version,
+    )
 
 
 def get_version() -> str:
@@ -61,7 +64,9 @@ def deprecate(
     warnings.warn(full_message, category=category, stacklevel=3)  # Point to the caller's caller
 
 
-def deprecated(message: str, version: Optional[str] = None, removal_version: Optional[str] = None):
+def deprecated(
+    message: str, version: Optional[str] = None, removal_version: Optional[str] = None
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """
     Decorator to mark functions/methods as deprecated.
 
@@ -75,7 +80,6 @@ def deprecated(message: str, version: Optional[str] = None, removal_version: Opt
         def old_function():
             pass
     """
-    from typing import Any, Callable
 
     def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         def wrapper(*args: Any, **kwargs: Any) -> Any:

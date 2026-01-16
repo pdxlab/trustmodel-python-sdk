@@ -9,7 +9,10 @@ try:
     from importlib.metadata import PackageNotFoundError, version
 except ImportError:
     # Python < 3.8 fallback
-    from importlib_metadata import PackageNotFoundError, version
+    from importlib_metadata import (  # type: ignore[import-not-found, no-redef]
+        PackageNotFoundError,
+        version,
+    )
 
 from .client import TrustModelClient
 from .exceptions import (
