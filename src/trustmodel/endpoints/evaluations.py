@@ -162,7 +162,19 @@ class EvaluationsEndpoint:
             params["status"] = status
 
         response = self._client.get("/sdk/v1/evaluations/", params=params)
-        return [Evaluation(**eval_data) for eval_data in response["results"]]
+
+        # Handle different response formats between production and development
+        if "results" in response:
+            # Production format: {"results": [...]}
+            eval_data = response["results"]
+        elif isinstance(response, list):
+            # Development format: [...]
+            eval_data = response
+        else:
+            # Fallback: assume response is the data itself
+            eval_data = response.get("evaluations", [])
+
+        return [Evaluation(**eval) for eval in eval_data]
 
     def get(self, evaluation_id: int) -> Evaluation:
         """
