@@ -147,7 +147,7 @@ jobs:
 
         # Test basic client creation (without API call)
         try:
-            client = trustmodel.TrustModelClient(api_key='test-key')
+            client = trustmodel.TrustModelClient(api_key='tm_test_key_for_ci_validation')
             print('Client creation: ✅')
         except Exception as e:
             print(f'Client creation failed: {e}')
