@@ -167,11 +167,8 @@ class EvaluationsEndpoint:
         if "results" in response:
             # Production format: {"results": [...]}
             eval_data = response["results"]
-        elif isinstance(response, list):
-            # Development format: [...]
-            eval_data = response
         else:
-            # Fallback: assume response is the data itself
+            # Development format or fallback: try "evaluations" key, then empty list
             eval_data = response.get("evaluations", [])
 
         return [Evaluation(**eval) for eval in eval_data]
