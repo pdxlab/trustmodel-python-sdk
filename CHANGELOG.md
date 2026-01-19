@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - User-Agent header now uses dynamic version instead of hardcoded value
 - Version is now loaded from package metadata instead of hardcoded in __init__.py
 
-## [v0.1.0] - 2024-01-16
+## [v## [Unreleased]] - 2024-01-16
 
 ### Added
 - Initial release of TrustModel Python SDK
@@ -59,6 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - black>=23.0.0
 - isort>=5.12.0
 - mypy>=1.5.0
-- ruff>=0.1.0
+- ruff>=## [Unreleased]
 - types-requests>=2.25.0
 - bump2version>=1.0.1
