@@ -20,15 +20,15 @@ class TestTrustModelClient:
 
     def test_client_initialization(self):
         """Test client initializes correctly with valid API key."""
-        client = trustmodel.TrustModelClient(api_key="tm_test_key_12345")
-        assert client._api_key == "tm_test_key_12345"
+        client = trustmodel.TrustModelClient(api_key="tm-test-key_12345")
+        assert client._api_key == "tm-test-key_12345"
         assert client._base_url == "https://api.trustmodel.ai"
         assert client._timeout == 60
 
     def test_client_initialization_custom_params(self):
         """Test client with custom parameters."""
         client = trustmodel.TrustModelClient(
-            api_key="tm_test_key",
+            api_key="tm-test-key",
             base_url="https://staging.trustmodel.ai",
             timeout=120,
             max_retries=5,
@@ -46,7 +46,7 @@ class TestTrustModelClient:
 
     def test_client_has_endpoint_handlers(self):
         """Test client has all endpoint handlers."""
-        client = trustmodel.TrustModelClient(api_key="tm_test_key")
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
         assert hasattr(client, "models")
         assert hasattr(client, "evaluations")
         assert hasattr(client, "credits")
@@ -54,8 +54,8 @@ class TestTrustModelClient:
 
     def test_context_manager(self):
         """Test client works as context manager."""
-        with trustmodel.TrustModelClient(api_key="tm_test_key") as client:
-            assert client._api_key == "tm_test_key"
+        with trustmodel.TrustModelClient(api_key="tm-test-key") as client:
+            assert client._api_key == "tm-test-key"
         # Should not raise any errors when exiting context
 
     @patch("trustmodel.client.requests.Session.request")
@@ -66,7 +66,7 @@ class TestTrustModelClient:
         mock_response.json.return_value = {"test": "data"}
         mock_request.return_value = mock_response
 
-        client = trustmodel.TrustModelClient(api_key="tm_test_key")
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
         result = client.get("/test")
 
         assert result == {"test": "data"}
@@ -80,7 +80,7 @@ class TestTrustModelClient:
         mock_response.json.return_value = {"detail": "Invalid API key"}
         mock_request.return_value = mock_response
 
-        client = trustmodel.TrustModelClient(api_key="tm_test_key")
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
 
         with pytest.raises(AuthenticationError) as exc_info:
             client.get("/test")
@@ -100,7 +100,7 @@ class TestTrustModelClient:
         }
         mock_request.return_value = mock_response
 
-        client = trustmodel.TrustModelClient(api_key="tm_test_key")
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
 
         with pytest.raises(InsufficientCreditsError) as exc_info:
             client.post("/test")
@@ -118,7 +118,7 @@ class TestTrustModelClient:
         mock_response.json.return_value = {"detail": "Bad request", "code": "validation_error"}
         mock_request.return_value = mock_response
 
-        client = trustmodel.TrustModelClient(api_key="tm_test_key")
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
 
         with pytest.raises(APIError) as exc_info:
             client.post("/test")
@@ -135,7 +135,7 @@ class TestTrustModelClient:
         mock_response.json.return_value = {"detail": "Internal server error"}
         mock_request.return_value = mock_response
 
-        client = trustmodel.TrustModelClient(api_key="tm_test_key")
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
 
         with pytest.raises(APIError) as exc_info:
             client.get("/test")
@@ -146,10 +146,10 @@ class TestTrustModelClient:
 
     def test_session_headers(self):
         """Test that session has correct headers."""
-        client = trustmodel.TrustModelClient(api_key="tm_test_key")
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
 
         headers = client._session.headers
-        assert headers["Authorization"] == "Bearer tm_test_key"
+        assert headers["Authorization"] == "Bearer tm-test-key"
         assert headers["Content-Type"] == "application/json"
         assert headers["Accept"] == "application/json"
         assert "trustmodel-python-sdk" in headers["User-Agent"]

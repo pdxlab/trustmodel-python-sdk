@@ -12,7 +12,7 @@ def main():
     Demonstrate BYOK evaluation with user's own API keys.
     """
     # Initialize TrustModel client
-    trustmodel_api_key = os.getenv("TRUSTMODEL_API_KEY", "tm_your_api_key_here")
+    trustmodel_api_key = os.getenv("TRUSTMODEL_API_KEY", "tm-your-api-key-here")
     client = trustmodel.TrustModelClient(api_key=trustmodel_api_key)
 
     print("🔑 BYOK (Bring Your Own Key) Evaluation Demo")

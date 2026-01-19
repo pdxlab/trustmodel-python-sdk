@@ -84,7 +84,7 @@ def main():
     print("\n7. TrustModel Client Initialization:")
     try:
         # Note: This will fail without a valid API key, but demonstrates version usage
-        client = trustmodel.TrustModelClient(api_key="tm_demo_key_invalid")
+        client = trustmodel.TrustModelClient(api_key="tm-demo-key-invalid")
         print("   ✅ Client initialized (User-Agent includes dynamic version)")
     except Exception as e:
         print(f"   ⚠️  Client initialization failed (expected): {type(e).__name__}")

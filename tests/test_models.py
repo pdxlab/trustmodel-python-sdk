@@ -16,7 +16,7 @@ class TestModelsEndpoint:
     @pytest.fixture
     def client(self):
         """Create a test client."""
-        return trustmodel.TrustModelClient(api_key="tm_test_key")
+        return trustmodel.TrustModelClient(api_key="tm-test-key")
 
     @pytest.fixture
     def mock_models_response(self):

@@ -16,7 +16,7 @@ def main():
     Demonstrate basic SDK usage patterns.
     """
     # Initialize client with API key from environment
-    api_key = os.getenv("TRUSTMODEL_API_KEY", "tm_your_api_key_here")
+    api_key = os.getenv("TRUSTMODEL_API_KEY", "tm-your-api-key-here")
 
     try:
         client = trustmodel.TrustModelClient(api_key=api_key)

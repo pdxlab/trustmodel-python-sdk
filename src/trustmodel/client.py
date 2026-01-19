@@ -36,14 +36,14 @@ class TrustModelClient:
     AI models and retrieving results.
 
     Args:
-        api_key: Your TrustModel API key (starts with 'tm_')
+        api_key: Your TrustModel API key (starts with 'tm-')
         base_url: Base URL for the TrustModel API (default: production URL)
         timeout: Request timeout in seconds (default: 60)
         max_retries: Maximum number of retry attempts (default: 3)
 
     Example:
         >>> import trustmodel
-        >>> client = trustmodel.TrustModelClient(api_key="tm_your_key_here")
+        >>> client = trustmodel.TrustModelClient(api_key="tm-your_key_here")
         >>> models = client.models.list()
         >>> evaluation = client.evaluations.create(
         ...     model_identifier="gpt-4",

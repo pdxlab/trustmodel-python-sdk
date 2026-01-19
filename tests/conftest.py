@@ -56,7 +56,7 @@ def sample_credits():
     """Sample credits data for testing."""
     return {
         "api_key_name": "Test Key",
-        "api_key_display": "tm_test...1234",
+        "api_key_display": "tm-test...1234",
         "credit_limit": 1000,
         "credits_used": 250,
         "credits_remaining": 750,

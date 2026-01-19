@@ -12,7 +12,7 @@ def main():
     Demonstrate custom endpoint evaluation.
     """
     # Initialize client
-    api_key = os.getenv("TRUSTMODEL_API_KEY", "tm_your_api_key_here")
+    api_key = os.getenv("TRUSTMODEL_API_KEY", "tm-your-api-key-here")
     client = trustmodel.TrustModelClient(api_key=api_key)
 
     # Custom endpoint details (replace with your actual endpoint)
