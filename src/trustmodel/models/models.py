@@ -3,6 +3,7 @@ Model-related data models.
 """
 
 from typing import Optional, Union
+
 from pydantic import BaseModel, Field, field_validator
 
 

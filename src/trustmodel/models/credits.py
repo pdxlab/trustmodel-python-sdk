@@ -3,6 +3,7 @@ Credits-related data models.
 """
 
 from typing import Union
+
 from pydantic import BaseModel, Field, field_validator
 
 
