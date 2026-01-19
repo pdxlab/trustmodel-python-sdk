@@ -123,6 +123,8 @@ jobs:
         repository-url: https://test.pypi.org/legacy/
         password: ${{ secrets.TEST_PYPI_API_TOKEN }}
         skip-existing: true
+        attestations: false
+        verbose: true
 
   # Step 5: Integration test from TestPyPI
   integration-test:
