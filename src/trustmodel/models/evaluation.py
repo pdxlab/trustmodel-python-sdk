@@ -116,7 +116,7 @@ class Evaluation(BaseModel):
     id: int
     status: EvaluationStatus
     model_identifier: str
-    vendor_identifier: str
+    vendor_identifier: Optional[str] = None
     model_config_name: str
     application_type: ApplicationType
     user_personas: list[str]

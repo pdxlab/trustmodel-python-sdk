@@ -21,8 +21,9 @@ def validate_api_key(api_key: str) -> None:
     if not api_key:
         raise ValidationError("API key cannot be empty")
 
-    if not api_key.startswith("tm_"):
-        raise ValidationError("API key must start with 'tm_'")
+    # Accept both production (tm_) and development (tm-dev-) keys
+    if not (api_key.startswith("tm_") or api_key.startswith("tm-dev-")):
+        raise ValidationError("API key must start with 'tm_' or 'tm-dev-'")
 
     if len(api_key) < 10:
         raise ValidationError("API key is too short")

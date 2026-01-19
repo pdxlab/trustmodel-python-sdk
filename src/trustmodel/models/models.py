@@ -2,7 +2,9 @@
 Model-related data models.
 """
 
-from pydantic import BaseModel, Field
+from typing import Optional, Union
+
+from pydantic import BaseModel, Field, field_validator
 
 
 class APIKeySource(BaseModel):
@@ -12,7 +14,22 @@ class APIKeySource(BaseModel):
         ..., description="Whether TrustModel platform key is available"
     )
     byok_vendors: list[str] = Field(default_factory=list, description="Vendors where user has BYOK")
-    total_byok_vendors: int = Field(..., description="Total number of BYOK vendors")
+    total_byok_vendors: Optional[int] = Field(
+        default=None, description="Total number of BYOK vendors"
+    )
+
+    @field_validator("total_byok_vendors", mode="before")
+    @classmethod
+    def validate_total_byok_vendors(cls, v: Union[int, str, None]) -> Optional[int]:
+        """Convert total_byok_vendors to int, handling various input types."""
+        if v is None:
+            return None
+        if isinstance(v, str):
+            try:
+                return int(v)
+            except ValueError:
+                return None
+        return int(v)
 
 
 class Model(BaseModel):

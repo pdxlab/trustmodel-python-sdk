@@ -48,9 +48,9 @@ class ModelsEndpoint:
         # Parse API key sources
         api_sources_data = response["api_key_sources"]
         api_sources = APIKeySource(
-            trust_model_key_available=api_sources_data["trust_model_key_available"],
-            byok_vendors=api_sources_data["byok_vendors"],
-            total_byok_vendors=api_sources_data["total_byok_vendors"],
+            trust_model_key_available=api_sources_data.get("trust_model_key_available", False),
+            byok_vendors=api_sources_data.get("byok_vendors", []),
+            total_byok_vendors=api_sources_data.get("total_byok_vendors"),
         )
 
         return models, api_sources
