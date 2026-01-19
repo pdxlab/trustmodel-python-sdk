@@ -5,6 +5,10 @@ on:
     tags:
       - 'v*.*.*'  # Triggers on version tags like v1.0.0, v0.2.1, etc.
 
+permissions:
+  contents: write  # Required for creating GitHub releases
+  id-token: write  # Required for trusted publishing to PyPI
+
 jobs:
   # Step 1: Lint and type check (single Python version for consistency)
   lint:
