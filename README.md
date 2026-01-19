@@ -1,10 +1,27 @@
-# TrustModel Python SDK
+<p align="center">
+  <a href="https://www.trustmodel.ai">
+    <img src="https://www.trustmodel.ai/assets/trustmodel-wordmark-CfuXSOoK.svg" alt="TrustModel" width="400">
+  </a>
+</p>
 
-Official Python SDK for the TrustModel AI evaluation platform. Evaluate AI models for safety, bias, and performance with a simple, intuitive interface.
+<p align="center">
+  <strong>Official Python SDK for the TrustModel AI evaluation platform</strong>
+</p>
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![PyPI version](https://badge.fury.io/py/trustmodel.svg)](https://badge.fury.io/py/trustmodel)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+<p align="center">
+  <a href="https://www.trustmodel.ai">Website</a> •
+  <a href="https://docs.trustmodel.ai/sdk/python">Documentation</a> •
+  <a href="https://app.trustmodel.ai">Dashboard</a>
+</p>
+
+<p align="center">
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.9+-blue.svg" alt="Python 3.9+"></a>
+  <a href="https://pypi.org/project/trustmodel/"><img src="https://badge.fury.io/py/trustmodel.svg" alt="PyPI version"></a>
+</p>
+
+---
+
+Evaluate AI models for safety, bias, and performance with a simple, intuitive interface.
 
 ## Features
 
@@ -27,7 +44,7 @@ pip install trustmodel
 import trustmodel
 
 # Initialize the client
-client = trustmodel.TrustModelClient(api_key="tm_your_api_key_here")
+client = trustmodel.TrustModelClient(api_key="tm-your-api-key-here")
 
 # List available models
 models, api_sources = client.models.list()
@@ -59,7 +76,7 @@ Get your API key from the [TrustModel Dashboard](https://app.trustmodel.ai/api-k
 ```python
 import trustmodel
 
-client = trustmodel.TrustModelClient(api_key="tm_your_api_key_here")
+client = trustmodel.TrustModelClient(api_key="tm-your-api-key-here")
 ```
 
 For production applications, store your API key securely using environment variables:
@@ -219,7 +236,7 @@ from trustmodel import (
 )
 
 try:
-    client = trustmodel.TrustModelClient(api_key="tm_invalid_key")
+    client = trustmodel.TrustModelClient(api_key="tm-invalid-key")
     evaluation = client.evaluations.create(
         model_identifier="gpt-4",
         vendor_identifier="openai"
@@ -243,7 +260,7 @@ except APIError as e:
 Use the client as a context manager for automatic cleanup:
 
 ```python
-with trustmodel.TrustModelClient(api_key="tm_your_key") as client:
+with trustmodel.TrustModelClient(api_key="tm-your-key") as client:
     evaluation = client.evaluations.create(
         model_identifier="gpt-4",
         vendor_identifier="openai"
@@ -256,7 +273,7 @@ with trustmodel.TrustModelClient(api_key="tm_your_key") as client:
 ```python
 # Custom base URL and timeouts
 client = trustmodel.TrustModelClient(
-    api_key="tm_your_key",
+    api_key="tm-your-key",
     base_url="https://api-staging.trustmodel.ai",  # Use staging environment
     timeout=120,  # 2 minute timeout
     max_retries=5  # More aggressive retrying
@@ -295,7 +312,7 @@ from fastapi import FastAPI, HTTPException
 import trustmodel
 
 app = FastAPI()
-client = trustmodel.TrustModelClient(api_key="tm_your_key")
+client = trustmodel.TrustModelClient(api_key="tm-your-key")
 
 @app.post("/evaluate")
 async def create_evaluation(model: str, vendor: str):
@@ -337,7 +354,7 @@ from flask import Flask, request, jsonify
 import trustmodel
 
 app = Flask(__name__)
-client = trustmodel.TrustModelClient(api_key="tm_your_key")
+client = trustmodel.TrustModelClient(api_key="tm-your-key")
 
 @app.route("/evaluate", methods=["POST"])
 def evaluate():
