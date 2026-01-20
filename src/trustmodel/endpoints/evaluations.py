@@ -36,16 +36,28 @@ class EvaluationsEndpoint:
         This method creates an evaluation for a public model using either TrustModel's
         platform key or your own API key (BYOK).
 
+        Note:
+            When using BYOK (providing api_key), the API validates the connection
+            to the vendor before creating the evaluation. If validation fails,
+            a ConnectionValidationError is raised with details about the failure.
+
         Args:
             model_identifier: Model identifier (e.g., "gpt-4")
             vendor_identifier: Vendor identifier (e.g., "openai")
-            api_key: Your API key for BYOK evaluation (optional)
+            api_key: Your API key for BYOK evaluation (optional). When provided,
+                connection is validated before evaluation creation.
             categories: Evaluation categories (optional, defaults to all)
             model_config_name: Custom name for this evaluation (optional)
             **kwargs: Additional evaluation parameters (application_type, user_personas, etc.)
 
         Returns:
             Created evaluation details
+
+        Raises:
+            ConnectionValidationError: If BYOK connection validation fails (invalid API key,
+                unreachable endpoint, etc.). Check validation_details for specifics.
+            InsufficientCreditsError: If account has insufficient credits
+            APIError: For other API errors
 
         Example:
             >>> # Evaluate with TrustModel platform key
@@ -100,6 +112,11 @@ class EvaluationsEndpoint:
         """
         Create an evaluation for a custom OpenAI-compatible endpoint.
 
+        Note:
+            The API validates the connection to your custom endpoint before creating
+            the evaluation. If validation fails, a ConnectionValidationError is raised
+            with details about the failure.
+
         Args:
             api_endpoint: Your OpenAI-compatible API endpoint URL
             api_key: API key for your endpoint
@@ -110,6 +127,13 @@ class EvaluationsEndpoint:
 
         Returns:
             Created evaluation details
+
+        Raises:
+            ConnectionValidationError: If endpoint connection validation fails (invalid
+                API key, unreachable endpoint, incompatible API, etc.). Check
+                validation_details for specifics.
+            InsufficientCreditsError: If account has insufficient credits
+            APIError: For other API errors
 
         Example:
             >>> evaluation = client.evaluations.create_custom_endpoint(

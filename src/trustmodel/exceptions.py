@@ -74,7 +74,28 @@ class EvaluationNotFoundError(APIError):
     pass
 
 
-class ConnectionValidationError(TrustModelError):
-    """Raised when custom endpoint connection validation fails."""
+class ConnectionValidationError(APIError):
+    """
+    Raised when BYOK or custom endpoint connection validation fails.
 
-    pass
+    This error is raised when the API validates the connection to a third-party
+    provider (BYOK) or custom endpoint before creating an evaluation, and the
+    validation fails.
+
+    Attributes:
+        message: Human-readable error message
+        status_code: HTTP status code (typically 400)
+        validation_details: Dict containing validation failure details including
+            is_valid, message, and details (status_code, vendor, model)
+        error_code: Always "connection_validation_failed"
+    """
+
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 400,
+        response: Optional[dict[str, Any]] = None,
+        validation_details: Optional[dict[str, Any]] = None,
+    ) -> None:
+        self.validation_details = validation_details or {}
+        super().__init__(message, status_code, response, "connection_validation_failed")

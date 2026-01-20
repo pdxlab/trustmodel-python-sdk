@@ -18,6 +18,7 @@ from .client import TrustModelClient
 from .exceptions import (
     APIError,
     AuthenticationError,
+    ConnectionValidationError,
     InsufficientCreditsError,
     RateLimitError,
     TrustModelError,
@@ -37,4 +38,5 @@ __all__ = [
     "RateLimitError",
     "ValidationError",
     "InsufficientCreditsError",
+    "ConnectionValidationError",
 ]

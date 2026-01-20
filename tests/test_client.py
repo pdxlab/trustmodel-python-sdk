@@ -10,6 +10,7 @@ import trustmodel
 from trustmodel.exceptions import (
     APIError,
     AuthenticationError,
+    ConnectionValidationError,
     InsufficientCreditsError,
     ValidationError,
 )
@@ -109,6 +110,38 @@ class TestTrustModelClient:
         assert error.credits_required == 5
         assert error.credits_remaining == 2
         assert error.status_code == 402
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_connection_validation_error(self, mock_request):
+        """Test connection validation error handling for BYOK/custom endpoints."""
+        mock_response = Mock()
+        mock_response.status_code = 400
+        mock_response.json.return_value = {
+            "detail": "Connection validation failed: Authentication failed. Please check your API key.",
+            "code": "connection_validation_failed",
+            "validation_details": {
+                "is_valid": False,
+                "message": "Authentication failed. Please check your API key.",
+                "details": {
+                    "status_code": 401,
+                    "vendor": "OpenAI",
+                    "model": "gpt-4o",
+                },
+            },
+        }
+        mock_request.return_value = mock_response
+
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+
+        with pytest.raises(ConnectionValidationError) as exc_info:
+            client.post("/sdk/v1/evaluate/")
+
+        error = exc_info.value
+        assert error.status_code == 400
+        assert error.error_code == "connection_validation_failed"
+        assert error.validation_details["is_valid"] is False
+        assert error.validation_details["details"]["vendor"] == "OpenAI"
+        assert error.validation_details["details"]["status_code"] == 401
 
     @patch("trustmodel.client.requests.Session.request")
     def test_api_error(self, mock_request):

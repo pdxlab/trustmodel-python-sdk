@@ -18,6 +18,7 @@ from .endpoints.models import ModelsEndpoint
 from .exceptions import (
     APIError,
     AuthenticationError,
+    ConnectionValidationError,
     InsufficientCreditsError,
     RateLimitError,
     TrustModelError,
@@ -189,6 +190,16 @@ class TrustModelClient:
                 credits_required=credits_required,
                 credits_remaining=credits_remaining,
                 response=response_data,
+            )
+
+        # Connection validation failed (BYOK or custom endpoint)
+        if error_code == "connection_validation_failed":
+            validation_details = response_data.get("validation_details", {})
+            raise ConnectionValidationError(
+                error_message,
+                status_code=response.status_code,
+                response=response_data,
+                validation_details=validation_details,
             )
 
         # Other client errors (4xx)
