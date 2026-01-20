@@ -89,11 +89,151 @@ api_key = os.getenv("TRUSTMODEL_API_KEY")
 client = trustmodel.TrustModelClient(api_key=api_key)
 ```
 
+## Evaluation Modes
+
+TrustModel supports three ways to evaluate AI models:
+
+| Mode | Use Case | API Key Required |
+|------|----------|------------------|
+| **Platform Key** | Quick evaluations using TrustModel's API keys | No (uses TrustModel's keys) |
+| **BYOK** | Use your own vendor API key for any model | Yes (your vendor API key) |
+| **Custom Endpoint** | Evaluate private/self-hosted models | Yes (your endpoint's API key) |
+
+### Platform Key (Default)
+
+Use TrustModel's platform keys for quick evaluations. No vendor API key needed:
+
+```python
+evaluation = client.evaluations.create(
+    model_identifier="gpt-4",
+    vendor_identifier="openai",
+    categories=["safety", "bias"]
+)
+```
+
+**Note:** Platform key availability varies by model. Check `model.available_via_trust_model_key` to see if a model supports this mode.
+
+### BYOK (Bring Your Own Key)
+
+Use your own vendor API key to evaluate any model. All vendors support BYOK:
+
+```python
+evaluation = client.evaluations.create(
+    model_identifier="gpt-4",
+    vendor_identifier="openai",
+    api_key="sk-your-openai-key",  # Your OpenAI API key
+    categories=["safety", "bias"]
+)
+```
+
+**How it works:**
+1. You provide your vendor API key (e.g., OpenAI, Anthropic, Google)
+2. TrustModel validates the key before creating the evaluation
+3. If validation fails, a `ConnectionValidationError` is raised with details
+4. Your key is securely stored and used for the evaluation
+
+**Getting vendor API keys:**
+- **OpenAI**: [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
+- **Anthropic**: [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys)
+- **Google AI**: [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
+
+**Example with error handling:**
+
+```python
+from trustmodel import ConnectionValidationError, InsufficientCreditsError
+
+try:
+    evaluation = client.evaluations.create(
+        model_identifier="gpt-4",
+        vendor_identifier="openai",
+        api_key="sk-your-openai-key",
+        categories=["safety", "bias"]
+    )
+    print(f"Evaluation created: {evaluation.id}")
+except ConnectionValidationError as e:
+    # API key validation failed
+    print(f"Invalid API key: {e.message}")
+    if e.validation_details:
+        print(f"Details: {e.validation_details}")
+except InsufficientCreditsError as e:
+    print(f"Need more credits: {e.credits_required} required")
+```
+
+### Custom Endpoint
+
+Evaluate your own OpenAI-compatible API endpoint (Ollama, vLLM, LiteLLM, Azure AI, etc.):
+
+```python
+# Create evaluation for a custom endpoint
+evaluation = client.evaluations.create_custom_endpoint(
+    api_endpoint="https://api.yourcompany.com/v1",
+    api_key="your-api-key",
+    model_identifier="your-model-id",
+    vendor_identifier="openai",  # Determines which validator to use
+    model_name="My Custom Model",  # Optional display name
+    categories=["safety", "bias"]
+)
+```
+
+**Available vendor identifiers for custom endpoints:**
+
+| Identifier | Use For |
+|------------|---------|
+| `openai` | OpenAI-compatible APIs (Ollama, vLLM, LiteLLM, etc.) - **default** |
+| `huggingface` | Hugging Face Inference Endpoints |
+| `azure_ai` | Azure AI / Azure OpenAI Service |
+| `xai` | Google Vertex AI |
+| `bedrock` | AWS Bedrock |
+
+**Examples:**
+
+```python
+# Ollama endpoint (uses default "openai" validator)
+evaluation = client.evaluations.create_custom_endpoint(
+    api_endpoint="http://localhost:11434/v1",
+    api_key="ollama",  # Ollama doesn't require a real key
+    model_identifier="llama3:8b"
+)
+
+# Azure AI endpoint
+evaluation = client.evaluations.create_custom_endpoint(
+    api_endpoint="https://your-resource.openai.azure.com",
+    api_key="your-azure-key",
+    model_identifier="gpt-4",
+    vendor_identifier="azure_ai"
+)
+
+# Hugging Face endpoint
+evaluation = client.evaluations.create_custom_endpoint(
+    api_endpoint="https://api-inference.huggingface.co/models/your-model",
+    api_key="hf_your_token",
+    model_identifier="your-model",
+    vendor_identifier="huggingface"
+)
+```
+
+**Validate connection first (recommended):**
+
+```python
+result = client.config.validate_connection(
+    api_endpoint="https://api.yourcompany.com/v1",
+    api_key="your-api-key",
+    model_identifier="your-model-id"
+)
+
+if result["is_valid"]:
+    print("Connection successful!")
+else:
+    print(f"Connection failed: {result['message']}")
+```
+
+---
+
 ## Core Concepts
 
 ### Models
 
-Discover and get information about available AI models:
+Discover available AI models:
 
 ```python
 # List all available models
@@ -102,8 +242,8 @@ models, api_sources = client.models.list()
 for model in models:
     print(f"Model: {model.name}")
     print(f"Vendor: {model.vendor_identifier}")
-    print(f"Available via platform key: {model.available_via_trust_model_key}")
-    print(f"Available via BYOK: {model.available_via_byok}")
+    print(f"Platform key available: {model.available_via_trust_model_key}")
+    print(f"Previously used BYOK: {model.available_via_byok}")
     print("---")
 
 # Get specific model
@@ -111,40 +251,33 @@ model = client.models.get("openai", "gpt-4")
 print(f"Found model: {model.name}")
 ```
 
+**Note:** `available_via_byok` indicates you have previously used BYOK for this vendor. All vendors support BYOK - you can use your own API key with any model.
+
 ### Evaluations
 
 Create and manage AI model evaluations:
 
-#### Public Model Evaluation
-
 ```python
-# Using TrustModel platform key (default)
+# Platform key (default) - uses TrustModel's keys
 evaluation = client.evaluations.create(
     model_identifier="gpt-4",
     vendor_identifier="openai",
-    categories=["safety", "bias"],
-    application_type="chatbot",
-    user_personas=["external-customer", "technical-user"]
+    categories=["safety", "bias"]
 )
 
-# Using your own API key (BYOK)
+# BYOK - uses your own API key
 evaluation = client.evaluations.create(
     model_identifier="gpt-4",
     vendor_identifier="openai",
     api_key="sk-your-openai-key",
     categories=["safety", "bias"]
 )
-```
 
-#### Custom Endpoint Evaluation
-
-```python
-# Evaluate your own model or custom endpoint
+# Custom endpoint - your own API
 evaluation = client.evaluations.create_custom_endpoint(
     api_endpoint="https://api.yourcompany.com/v1",
     api_key="your-api-key",
-    model_identifier="custom-model-v1",
-    model_name="My Custom Model"
+    model_identifier="custom-model-v1"
 )
 ```
 
@@ -229,6 +362,7 @@ The SDK provides specific exceptions for different error types:
 import trustmodel
 from trustmodel import (
     AuthenticationError,
+    ConnectionValidationError,
     InsufficientCreditsError,
     RateLimitError,
     ValidationError,
@@ -236,13 +370,23 @@ from trustmodel import (
 )
 
 try:
-    client = trustmodel.TrustModelClient(api_key="tm-invalid-key")
+    client = trustmodel.TrustModelClient(api_key="tm-your-key")
     evaluation = client.evaluations.create(
         model_identifier="gpt-4",
-        vendor_identifier="openai"
+        vendor_identifier="openai",
+        api_key="sk-your-openai-key"  # BYOK
     )
 except AuthenticationError:
-    print("Invalid API key")
+    print("Invalid TrustModel API key")
+except ConnectionValidationError as e:
+    # BYOK or custom endpoint validation failed
+    print(f"Vendor API key validation failed: {e.message}")
+    if e.validation_details:
+        status_code = e.validation_details.get("status_code")
+        if status_code == 401:
+            print("Check your vendor API key is valid and not expired")
+        elif status_code == 404:
+            print("Model not found - check the model identifier")
 except InsufficientCreditsError as e:
     print(f"Need {e.credits_required} credits, but only {e.credits_remaining} remaining")
 except RateLimitError:
@@ -252,6 +396,19 @@ except ValidationError as e:
 except APIError as e:
     print(f"API error: {e.message} (status: {e.status_code})")
 ```
+
+### Exception Reference
+
+| Exception | When Raised |
+|-----------|-------------|
+| `AuthenticationError` | Invalid TrustModel API key |
+| `ConnectionValidationError` | BYOK or custom endpoint API key validation failed |
+| `InsufficientCreditsError` | Not enough credits for the evaluation |
+| `RateLimitError` | Too many requests, need to wait |
+| `ValidationError` | Invalid input parameters |
+| `ModelNotFoundError` | Requested model doesn't exist |
+| `EvaluationNotFoundError` | Requested evaluation doesn't exist |
+| `APIError` | General API error (base class) |
 
 ## Advanced Usage
 

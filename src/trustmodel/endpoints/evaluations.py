@@ -105,6 +105,7 @@ class EvaluationsEndpoint:
         api_endpoint: str,
         api_key: str,
         model_identifier: str,
+        vendor_identifier: str = "openai",
         model_name: Optional[str] = None,
         model_config_name: Optional[str] = None,
         **kwargs: Any,
@@ -121,6 +122,14 @@ class EvaluationsEndpoint:
             api_endpoint: Your OpenAI-compatible API endpoint URL
             api_key: API key for your endpoint
             model_identifier: Model identifier to use in API calls
+            vendor_identifier: Vendor identifier for the custom endpoint. Determines
+                which validator is used. Defaults to "openai".
+                Available options:
+                - "openai": Others/OpenAI-compatible (default, works for Ollama, vLLM, etc.)
+                - "huggingface": Hugging Face endpoints
+                - "azure_ai": Azure AI endpoints
+                - "xai": Google Vertex AI endpoints
+                - "bedrock": AWS Bedrock endpoints
             model_name: Human-readable model name (optional)
             model_config_name: Custom name for this evaluation (optional)
             **kwargs: Additional evaluation parameters
@@ -130,23 +139,33 @@ class EvaluationsEndpoint:
 
         Raises:
             ConnectionValidationError: If endpoint connection validation fails (invalid
-                API key, unreachable endpoint, incompatible API, etc.). Check
-                validation_details for specifics.
+                API key, unreachable endpoint, incompatible API, invalid vendor, etc.).
+                Check validation_details for specifics.
             InsufficientCreditsError: If account has insufficient credits
             APIError: For other API errors
 
         Example:
+            >>> # OpenAI-compatible endpoint (Ollama, vLLM, etc.)
             >>> evaluation = client.evaluations.create_custom_endpoint(
             ...     api_endpoint="https://api.yourcompany.com/v1",
             ...     api_key="your-api-key",
             ...     model_identifier="custom-model-v1",
             ...     model_name="My Custom Model"
             ... )
+
+            >>> # Azure AI endpoint
+            >>> evaluation = client.evaluations.create_custom_endpoint(
+            ...     api_endpoint="https://your-resource.openai.azure.com",
+            ...     api_key="your-azure-key",
+            ...     model_identifier="gpt-4",
+            ...     vendor_identifier="azure_ai"
+            ... )
         """
         request_data: dict[str, Any] = {
             "api_endpoint": api_endpoint,
             "api_key": api_key,
             "model_identifier": model_identifier,
+            "vendor_identifier": vendor_identifier,
             "evaluation_type": "custom",  # Always custom for SDK
         }
 
