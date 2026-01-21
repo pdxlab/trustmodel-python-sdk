@@ -38,6 +38,31 @@ Evaluate AI models for safety, bias, and performance with a simple, intuitive in
 pip install trustmodel
 ```
 
+## Prerequisites
+
+Before using the SDK, you **must** complete the following setup in the [TrustModel Dashboard](https://app.trustmodel.ai):
+
+### 1. Create an API Key (Required)
+
+You need a TrustModel API key to authenticate all SDK requests:
+
+1. Go to [API Keys](https://app.trustmodel.ai/api-keys) in the dashboard
+2. Click "Create API Key"
+3. Copy your new API key (starts with `tm-`)
+4. Store it securely - you won't be able to see it again
+
+### 2. Configure Webhooks (Required)
+
+To receive notifications when evaluations complete or fail, you must configure webhooks:
+
+1. Go to [Webhooks](https://app.trustmodel.ai/webhooks) in the dashboard
+2. Click "Create Webhook"
+3. Enter your webhook endpoint URL
+4. Select the events you want to receive
+5. Save your webhook configuration
+
+> **Important:** Without configuring both an API key and webhooks in the webapp, you cannot run evaluations. The API will return an error if these are not set up.
+
 ## Quick Start
 
 ```python
@@ -409,6 +434,68 @@ except APIError as e:
 | `ModelNotFoundError` | Requested model doesn't exist |
 | `EvaluationNotFoundError` | Requested evaluation doesn't exist |
 | `APIError` | General API error (base class) |
+
+## Webhook Notifications
+
+TrustModel sends webhook notifications when your evaluations complete or fail. Configure your webhook endpoint in the [TrustModel Dashboard](https://app.trustmodel.ai/webhooks) to receive these events.
+
+### Success Event: `sdk_report_evaluation_success`
+
+Sent when an evaluation completes successfully:
+
+```json
+{
+  "event_type": "sdk_report_evaluation_success",
+  "timestamp": "2026-01-21T13:41:44.253319+00:00",
+  "evaluation_run_id": 82,
+  "model_identifier": "gpt-4",
+  "status": "completed",
+  "completion_percentage": 100,
+  "overall_score": 65,
+  "category_scores": [
+    {
+      "category_name": "Accuracy",
+      "category_score": 100.0,
+      "subcategories": [
+        {
+          "subcategory_name": "Citation & Source Accuracy",
+          "subcategory_score": 100.0
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Failure Event: `sdk_report_evaluation_failed`
+
+Sent when an evaluation fails:
+
+```json
+{
+  "event_type": "sdk_report_evaluation_failed",
+  "timestamp": "2026-01-21T12:38:18.349320+00:00",
+  "evaluation_run_id": 78,
+  "model_identifier": "gpt-4",
+  "failed_phase": "evaluation",
+  "failed_at": "2026-01-21T12:38:18.341673+00:00"
+}
+```
+
+### Webhook Event Fields
+
+| Field | Description |
+|-------|-------------|
+| `event_type` | Either `sdk_report_evaluation_success` or `sdk_report_evaluation_failed` |
+| `timestamp` | ISO 8601 timestamp when the event was generated |
+| `evaluation_run_id` | Unique identifier for the evaluation |
+| `model_identifier` | The AI model that was evaluated |
+| `status` | Current status (`completed` for success events) |
+| `completion_percentage` | Progress percentage (100 for completed) |
+| `overall_score` | Final evaluation score (success events only) |
+| `category_scores` | Detailed scores by category (success events only) |
+| `failed_phase` | Phase where failure occurred (failure events only) |
+| `failed_at` | ISO 8601 timestamp of failure (failure events only) |
 
 ## Advanced Usage
 
