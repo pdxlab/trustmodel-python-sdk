@@ -124,6 +124,29 @@ TrustModel supports three ways to evaluate AI models:
 | **BYOK** | Use your own vendor API key for any model | Yes (your vendor API key) |
 | **Custom Endpoint** | Evaluate private/self-hosted models | Yes (your endpoint's API key) |
 
+### Getting Available Vendors
+
+Use `client.config.get().vendors` to discover available vendors:
+
+```python
+config = client.config.get()
+
+# Public vendors - for Platform Key and BYOK evaluations
+public_vendors = config.vendors["public"]
+for vendor in public_vendors:
+    print(f"{vendor['identifier']}: {vendor['name']}")
+
+# Custom vendors - for Custom Endpoint evaluations only
+custom_vendors = config.vendors["custom"]
+for vendor in custom_vendors:
+    print(f"{vendor['identifier']}: {vendor['name']}")
+```
+
+| Vendor Type | Use With | Description |
+|-------------|----------|-------------|
+| `public` | Platform Key, BYOK | Vendors like OpenAI, Anthropic, Google AI for standard evaluations |
+| `custom` | Custom Endpoint | Validators for self-hosted/private endpoints (OpenAI-compatible, Hugging Face, Azure AI, etc.) |
+
 ### Platform Key (Default)
 
 Use TrustModel's platform keys for quick evaluations. No vendor API key needed:
@@ -201,6 +224,8 @@ evaluation = client.evaluations.create_custom_endpoint(
 ```
 
 **Available vendor identifiers for custom endpoints:**
+
+Get the list programmatically with `client.config.get().vendors["custom"]`, or use one of these:
 
 | Identifier | Use For |
 |------------|---------|
