@@ -40,13 +40,13 @@ pip install trustmodel
 
 ## Prerequisites
 
-Before using the SDK, you **must** complete the following setup in the [TrustModel Dashboard](https://app.trustmodel.ai):
+Before using the SDK, you **must** complete the following setup in the [TrustModel Dashboard](https://app.trustmodel.ai/app/keys):
 
 ### 1. Create an API Key (Required)
 
 You need a TrustModel API key to authenticate all SDK requests:
 
-1. Go to [API Keys](https://app.trustmodel.ai/api-keys) in the dashboard
+1. Go to [Keys & Webhooks](https://app.trustmodel.ai/app/keys) in the dashboard
 2. Click "Create API Key"
 3. Copy your new API key (starts with `tm-`)
 4. Store it securely - you won't be able to see it again
@@ -55,7 +55,7 @@ You need a TrustModel API key to authenticate all SDK requests:
 
 To receive notifications when evaluations complete or fail, you must configure webhooks:
 
-1. Go to [Webhooks](https://app.trustmodel.ai/webhooks) in the dashboard
+1. Go to [Keys & Webhooks](https://app.trustmodel.ai/app/keys) in the dashboard
 2. Click "Create Webhook"
 3. Enter your webhook endpoint URL
 4. Select the events you want to receive
@@ -96,7 +96,7 @@ print(f"Credits remaining: {credits.credits_remaining}")
 
 ## Authentication
 
-Get your API key from the [TrustModel Dashboard](https://app.trustmodel.ai/api-keys) and use it to initialize the client:
+Get your API key from the [TrustModel Dashboard](https://app.trustmodel.ai/app/keys) and use it to initialize the client:
 
 ```python
 import trustmodel
@@ -437,7 +437,7 @@ except APIError as e:
 
 ## Webhook Notifications
 
-TrustModel sends webhook notifications when your evaluations complete or fail. Configure your webhook endpoint in the [TrustModel Dashboard](https://app.trustmodel.ai/webhooks) to receive these events.
+TrustModel sends webhook notifications when your evaluations complete or fail. Configure your webhook endpoint in the [TrustModel Dashboard](https://app.trustmodel.ai/app/keys) to receive these events.
 
 ### Success Event: `sdk_report_evaluation_success`
 
