@@ -22,31 +22,9 @@ def main():
 
     print(f"🔧 Testing Custom Endpoint: {custom_endpoint}")
 
-    # Step 1: Validate the connection first (optional but recommended)
+    # Create the evaluation (connection is validated automatically)
     try:
-        print(f"\n1️⃣ Validating connection...")
-        result = client.config.validate_connection(
-            api_endpoint=custom_endpoint,
-            api_key=custom_api_key,
-            model_identifier=model_identifier
-        )
-
-        if result["is_valid"]:
-            print(f"   ✅ Connection successful!")
-            if "details" in result:
-                print(f"   Details: {result['details']}")
-        else:
-            print(f"   ❌ Connection failed: {result['message']}")
-            print(f"   💡 Please check your endpoint URL, API key, and model identifier")
-            return
-
-    except Exception as e:
-        print(f"   ⚠️  Could not validate connection: {e}")
-        print(f"   💡 Proceeding anyway - validation is optional")
-
-    # Step 2: Create the evaluation
-    try:
-        print(f"\n2️⃣ Creating custom endpoint evaluation...")
+        print(f"\n1️⃣ Creating custom endpoint evaluation...")
 
         evaluation = client.evaluations.create_custom_endpoint(
             api_endpoint=custom_endpoint,
@@ -64,44 +42,22 @@ def main():
         print(f"   Status: {evaluation.status}")
         print(f"   Model: {evaluation.model_config_name}")
 
-        # Step 3: Monitor progress
-        print(f"\n3️⃣ Monitoring progress...")
+        # Monitor progress
+        print(f"\n2️⃣ Monitoring progress...")
         status = client.evaluations.get_status(evaluation.id)
         print(f"   Current status: {status['status']}")
         print(f"   Progress: {status['completion_percentage']}%")
 
-        # Step 4: Wait for completion (optional)
-        wait_for_completion = input("\nWait for completion? (y/n): ").lower().strip()
-        if wait_for_completion == 'y':
-            print(f"   Waiting for evaluation to complete...")
-            print(f"   💡 This may take several minutes...")
+        print(f"\n💡 Evaluation is running in background")
+        print(f"   You will receive a webhook notification when it completes.")
+        print(f"   Check status with: client.evaluations.get_status({evaluation.id})")
+        print(f"   Get results with: client.evaluations.get({evaluation.id})")
 
-            try:
-                completed_evaluation = client.evaluations.wait_for_completion(
-                    evaluation.id,
-                    timeout=1800  # 30 minutes
-                )
-
-                print(f"\n🎉 Evaluation completed!")
-                print(f"   Final status: {completed_evaluation.status}")
-
-                if completed_evaluation.overall_score is not None:
-                    print(f"   Overall score: {completed_evaluation.overall_score:.3f}")
-
-                if completed_evaluation.scores:
-                    print(f"   Category scores:")
-                    for score in completed_evaluation.scores:
-                        print(f"      {score.category}: {score.score:.3f}")
-
-            except TimeoutError:
-                print(f"   ⏰ Evaluation didn't complete within timeout")
-                print(f"   💡 You can check status later with evaluation ID: {evaluation.id}")
-
-        else:
-            print(f"\n💡 Evaluation is running in background")
-            print(f"   Check status with: client.evaluations.get_status({evaluation.id})")
-            print(f"   Get results with: client.evaluations.get({evaluation.id})")
-
+    except ConnectionValidationError as e:
+        print(f"   ❌ Connection validation failed: {e.message}")
+        if e.validation_details:
+            print(f"   Details: {e.validation_details}")
+        print(f"   💡 Please check your endpoint URL, API key, and model identifier")
     except ValidationError as e:
         print(f"   ❌ Validation error: {e}")
     except Exception as e:
@@ -141,18 +97,7 @@ def advanced_example():
         print(f"\n{i}. Testing {config['name']}")
 
         try:
-            # Validate first
-            result = client.config.validate_connection(
-                api_endpoint=config["endpoint"],
-                api_key=config["api_key"],
-                model_identifier=config["model"]
-            )
-
-            if not result["is_valid"]:
-                print(f"   ❌ Connection failed: {result['message']}")
-                continue
-
-            # Create evaluation
+            # Create evaluation (connection is validated automatically)
             evaluation = client.evaluations.create_custom_endpoint(
                 api_endpoint=config["endpoint"],
                 api_key=config["api_key"],
@@ -164,6 +109,8 @@ def advanced_example():
 
             print(f"   ✅ Evaluation created: ID {evaluation.id}")
 
+        except ConnectionValidationError as e:
+            print(f"   ❌ Connection validation failed: {e.message}")
         except Exception as e:
             print(f"   ❌ Error: {e}")
 

@@ -237,21 +237,6 @@ evaluation = client.evaluations.create_custom_endpoint(
 )
 ```
 
-**Validate connection first (recommended):**
-
-```python
-result = client.config.validate_connection(
-    api_endpoint="https://api.yourcompany.com/v1",
-    api_key="your-api-key",
-    model_identifier="your-model-id"
-)
-
-if result["is_valid"]:
-    print("Connection successful!")
-else:
-    print(f"Connection failed: {result['message']}")
-```
-
 ---
 
 ## Core Concepts
@@ -344,24 +329,6 @@ for category in config.categories:
     print(f"  {category}")
 
 print(f"Credits per category: {config.credits_per_category}")
-```
-
-### Connection Validation
-
-Test custom endpoints before evaluation:
-
-```python
-# Validate custom endpoint
-result = client.config.validate_connection(
-    api_endpoint="https://api.yourcompany.com/v1",
-    api_key="your-api-key",
-    model_identifier="custom-model"
-)
-
-if result["is_valid"]:
-    print("✅ Connection successful!")
-else:
-    print(f"❌ Connection failed: {result['message']}")
 ```
 
 ### Credits Management
