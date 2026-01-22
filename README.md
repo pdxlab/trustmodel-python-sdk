@@ -148,6 +148,45 @@ for vendor in custom_vendors:
 | `public` | Platform Key, BYOK | Vendors like OpenAI, Anthropic, Google AI for standard evaluations |
 | `custom` | Custom Endpoint | Validators for self-hosted/private endpoints (OpenAI-compatible, Hugging Face, Azure AI, etc.) |
 
+### Getting Available Models
+
+Use `client.models.list()` to discover available models:
+
+```python
+# Get all available models and API source info
+models, api_sources = client.models.list()
+
+# List all models with their details
+for model in models:
+    print(f"Model: {model.name}")
+    print(f"  Identifier: {model.model_identifier}")
+    print(f"  Vendor: {model.vendor_identifier}")
+    print(f"  Platform Key Available: {model.available_via_trust_model_key}")
+    print(f"  BYOK Available: {model.available_via_byok}")
+
+# Filter models by vendor
+openai_models = [m for m in models if m.vendor_identifier == "openai"]
+
+# Filter models available via platform key (no vendor API key needed)
+platform_key_models = [m for m in models if m.available_via_trust_model_key]
+
+# Use a model in evaluation
+model = models[0]
+evaluation = client.evaluations.create(
+    model_identifier=model.model_identifier,
+    vendor_identifier=model.vendor_identifier,
+    categories=["safety", "bias"]
+)
+```
+
+| Model Field | Type | Description |
+|-------------|------|-------------|
+| `name` | str | Human-readable model name |
+| `model_identifier` | str | Identifier to use in API calls |
+| `vendor_identifier` | str | Vendor identifier |
+| `available_via_trust_model_key` | bool | Can evaluate without vendor API key |
+| `available_via_byok` | bool | Previously used with your own API key |
+
 ### Platform Key (Default)
 
 Use TrustModel's platform keys for quick evaluations. No vendor API key needed:

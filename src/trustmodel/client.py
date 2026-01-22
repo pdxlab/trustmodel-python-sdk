@@ -24,7 +24,7 @@ from .exceptions import (
     TrustModelError,
 )
 from .utils.validation import validate_api_key
-from .utils.version import get_user_agent
+from .utils.version import get_user_agent, get_version
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,7 @@ class TrustModelClient:
                 "Content-Type": "application/json",
                 "User-Agent": get_user_agent(user_agent),
                 "Accept": "application/json",
+                "X-SDK-Version": get_version(),
             }
         )
 
