@@ -85,8 +85,9 @@ evaluation = client.evaluations.create(
 print(f"Evaluation created with ID: {evaluation.id}")
 print(f"Status: {evaluation.status}")
 
-# Wait for completion (optional)
-completed_evaluation = client.evaluations.wait_for_completion(evaluation.id)
+# You'll receive a webhook notification when the evaluation completes
+# Then retrieve the results:
+completed_evaluation = client.evaluations.get(evaluation.id)
 print(f"Overall score: {completed_evaluation.overall_score}")
 
 # Check your credit balance

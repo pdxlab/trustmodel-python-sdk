@@ -110,8 +110,8 @@ def main():
                 status = client.evaluations.get_status(evaluation.id)
                 print(f"   Progress: {status['completion_percentage']}%")
 
-                # Note: In real usage, you'd wait for completion or poll periodically
-                print(f"   💡 Use client.evaluations.wait_for_completion({evaluation.id}) to wait for results")
+                # Note: You'll receive a webhook notification when the evaluation completes
+                print(f"   💡 Use client.evaluations.get({evaluation.id}) to retrieve results after webhook notification")
 
             else:
                 print("   ❌ No models available via platform key")

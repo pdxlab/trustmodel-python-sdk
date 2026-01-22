@@ -2,7 +2,7 @@
 Tests for the evaluations endpoint wrapper.
 """
 
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -154,30 +154,3 @@ class TestEvaluationsEndpoint:
             assert status["id"] == 123
             assert status["status"] == "running"
             assert status["completion_percentage"] == 50
-
-    def test_wait_for_completion(self, client):
-        """Test waiting for evaluation completion."""
-        # Mock sequence: processing -> running -> completed
-        responses = [
-            Mock(status=EvaluationStatus.PROCESSING, id=123),
-            Mock(status=EvaluationStatus.RUNNING, id=123),
-            Mock(status=EvaluationStatus.COMPLETED, id=123, overall_score=0.85),
-        ]
-
-        with patch.object(client.evaluations, "get", side_effect=responses):
-            with patch("time.sleep"):  # Mock sleep to speed up test
-                result = client.evaluations.wait_for_completion(123, timeout=60, poll_interval=1)
-
-                assert result.status == EvaluationStatus.COMPLETED
-                assert result.overall_score == 0.85
-
-    def test_wait_for_completion_timeout(self, client):
-        """Test wait for completion timeout."""
-        # Always return processing status
-        mock_evaluation = Mock(status=EvaluationStatus.PROCESSING, id=123)
-
-        with patch.object(client.evaluations, "get", return_value=mock_evaluation):
-            with patch("time.sleep"):
-                with patch("time.time", side_effect=[0, 10, 20, 70]):  # Simulate time progression
-                    with pytest.raises(TimeoutError):
-                        client.evaluations.wait_for_completion(123, timeout=60, poll_interval=1)

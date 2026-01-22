@@ -188,9 +188,9 @@ def advanced_byok_example():
         for eval_info in evaluations_created:
             print(f"      client.evaluations.get_status({eval_info['id']})  # {eval_info['description']}")
 
-        print(f"\n   💡 Wait for all to complete with:")
+        print(f"\n   💡 Get results after webhook notification:")
         print(f"      for eval_id in {[e['id'] for e in evaluations_created]}:")
-        print(f"          result = client.evaluations.wait_for_completion(eval_id)")
+        print(f"          result = client.evaluations.get(eval_id)")
         print(f"          print(f'{{eval_id}}: {{result.overall_score}}')")
 
 

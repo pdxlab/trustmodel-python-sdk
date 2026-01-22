@@ -43,7 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `client.evaluations.list()` - List evaluations with filtering
 - `client.evaluations.get()` - Get evaluation details
 - `client.evaluations.get_status()` - Get evaluation status
-- `client.evaluations.wait_for_completion()` - Wait for evaluation completion
 - `client.credits.check()` - Check credit balance
 - `client.config.get_defaults()` - Get evaluation configuration
 

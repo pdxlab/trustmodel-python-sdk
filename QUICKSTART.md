@@ -72,8 +72,8 @@ evaluation = client.evaluations.create_custom_endpoint(
 status = client.evaluations.get_status(evaluation.id)
 print(f"Progress: {status['completion_percentage']}%")
 
-# Wait for completion
-completed = client.evaluations.wait_for_completion(evaluation.id)
+# Get results after webhook notification
+completed = client.evaluations.get(evaluation.id)
 print(f"Final score: {completed.overall_score}")
 ```
 
@@ -147,8 +147,8 @@ if gpt4_model:
         print(f"✅ Evaluation {evaluation.id} created")
         print(f"Status: {evaluation.status}")
 
-        # Optional: wait for completion
-        # result = client.evaluations.wait_for_completion(evaluation.id)
+        # Get results after receiving webhook notification
+        # result = client.evaluations.get(evaluation.id)
         # print(f"Score: {result.overall_score}")
 
     except InsufficientCreditsError as e:
