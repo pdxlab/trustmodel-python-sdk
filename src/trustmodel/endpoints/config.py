@@ -38,4 +38,11 @@ class ConfigEndpoint:
             >>> print(f"Credits per category: {config.credits_per_category}")
         """
         response = self._client.get("/sdk/v1/config/")
+
+        if "vendors" in response:
+            response["vendors"] = {
+                key: [v for v in vendors if v.get("vendor_identifier")]
+                for key, vendors in response["vendors"].items()
+            }
+
         return EvaluationConfig(**response)
