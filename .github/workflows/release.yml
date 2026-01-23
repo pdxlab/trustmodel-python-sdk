@@ -216,3 +216,110 @@ jobs:
           dist/*
         draft: false
         prerelease: false
+
+  # Step 7: Publish to Production PyPI (requires manual approval)
+  publish-prod:
+    name: Publish to PyPI (Production)
+    runs-on: ubuntu-latest
+    needs: create-release
+    environment:
+      name: pypi
+      url: https://pypi.org/project/trustmodel/
+
+    steps:
+    - name: Download artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: dist
+        path: dist/
+
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        password: ${{ secrets.PYPI_API_TOKEN }}
+        attestations: false
+        verbose: true
+
+  # Step 8: Integration test from Production PyPI
+  integration-test-prod:
+    name: Integration test from PyPI (Production)
+    runs-on: ubuntu-latest
+    needs: publish-prod
+
+    steps:
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: "3.9"
+
+    - name: Extract version from tag
+      id: version
+      run: echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+    - name: Wait for PyPI propagation
+      run: sleep 60
+
+    - name: Install from PyPI
+      run: pip install trustmodel==${{ steps.version.outputs.version }}
+
+    - name: Test basic import and functionality
+      run: |
+        python -c "
+        import trustmodel
+        print(f'Successfully imported trustmodel v{trustmodel.__version__}')
+
+        # Verify version matches
+        expected = '${{ steps.version.outputs.version }}'
+        actual = trustmodel.__version__
+        assert actual == expected, f'Version mismatch: {actual} != {expected}'
+        print('Version verification: OK')
+
+        # Test basic client creation
+        client = trustmodel.TrustModelClient(api_key='tm-test-key-for-ci-validation')
+        print('Client creation: OK')
+        "
+
+  # Step 9: Update GitHub Release with production installation instructions
+  update-release:
+    name: Update GitHub Release
+    runs-on: ubuntu-latest
+    needs: integration-test-prod
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Extract version from tag
+      id: version
+      run: echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+    - name: Download artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: dist
+        path: dist/
+
+    - name: Update Release
+      uses: softprops/action-gh-release@v1
+      with:
+        tag_name: ${{ github.ref_name }}
+        name: Release ${{ steps.version.outputs.version }}
+        body: |
+          ## TrustModel Python SDK v${{ steps.version.outputs.version }}
+
+          ### Installation
+          ```bash
+          pip install trustmodel==${{ steps.version.outputs.version }}
+          ```
+
+          ### Links
+          - [PyPI Package](https://pypi.org/project/trustmodel/${{ steps.version.outputs.version }}/)
+          - [Documentation](https://docs.trustmodel.ai/sdk/python)
+          - [Changelog](https://github.com/trustmodel/trustmodel-python-sdk/blob/main/CHANGELOG.md)
+
+          ### Changes
+          See [CHANGELOG.md](https://github.com/trustmodel/trustmodel-python-sdk/blob/main/CHANGELOG.md) for detailed changes.
+        files: |
+          dist/*
+        draft: false
+        prerelease: false
