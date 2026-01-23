@@ -655,9 +655,7 @@ def evaluate():
 
 ## Support
 
-- 📚 [Documentation](https://docs.trustmodel.ai/sdk/python)
-- 🐛 [Issues](https://github.com/trustmodel/trustmodel-python-sdk/issues)
-- 💬 [Support](mailto:support@trustmodel.ai)
+- 💬 [Support](mailto:info@predixtions.com)
 
 ## License
 
