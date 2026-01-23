@@ -42,8 +42,12 @@ class ModelsEndpoint:
         """
         response = self._client.get("/sdk/v1/models/")
 
-        # Parse models
-        models = [Model(**model_data) for model_data in response["models"]]
+        # Parse models (skip models without vendor_identifier)
+        models = [
+            Model(**model_data)
+            for model_data in response["models"]
+            if model_data.get("vendor_identifier")
+        ]
 
         # Parse API key sources
         api_sources_data = response["api_key_sources"]
