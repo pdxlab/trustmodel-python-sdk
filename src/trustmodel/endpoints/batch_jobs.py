@@ -77,10 +77,8 @@ class BatchJobsEndpoint:
         for model in models:
             if isinstance(model, dict):
                 models_data.append(model)
-            elif isinstance(model, ModelSpecification):
-                models_data.append(model.model_dump())
             else:
-                models_data.append({"vendor_identifier": model.vendor_identifier, "model_identifier": model.model_identifier})
+                models_data.append(model.model_dump())
 
         request_data: dict[str, Any] = {
             "batch_type": batch_type,
