@@ -5,7 +5,7 @@ Batch jobs endpoint wrapper for the TrustModel SDK.
 from typing import TYPE_CHECKING, Any, Optional, Union
 from uuid import UUID
 
-from ..models.batch_job import BatchJob, BatchJobCreate, BatchJobList, ModelSpecification
+from ..models.batch_job import BatchJob, BatchJobList, ModelSpecification
 
 if TYPE_CHECKING:
     from ..client import TrustModelClient

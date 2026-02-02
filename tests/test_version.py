@@ -6,7 +6,6 @@ import warnings
 from unittest.mock import Mock, patch
 
 import pytest
-
 from trustmodel.utils.version import (
     check_compatibility,
     compare_versions,
@@ -216,7 +215,6 @@ class TestVersionUtilities:
     def test_check_for_updates_failure(self, mock_get):
         """Test update check failure handling."""
         import requests
-
         from trustmodel.utils.version import check_for_updates
 
         # Mock request failure

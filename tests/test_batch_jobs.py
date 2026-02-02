@@ -8,24 +8,22 @@ Tests cover:
 - API integration
 """
 
-import pytest
 import uuid
-from datetime import datetime
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock
 
-from trustmodel.models.batch_job import (
-    BatchJobType,
-    BatchJobStatus,
-    ModelRunStatus,
-    ModelRun,
-    CrossModelSummary,
-    BatchJobCreate,
-    BatchJob,
-    BatchJobList,
-)
-from trustmodel.endpoints.batch_jobs import BatchJobsEndpoint
+import pytest
 from trustmodel.client import TrustModelClient
-
+from trustmodel.endpoints.batch_jobs import BatchJobsEndpoint
+from trustmodel.models.batch_job import (
+    BatchJob,
+    BatchJobCreate,
+    BatchJobList,
+    BatchJobStatus,
+    BatchJobType,
+    CrossModelSummary,
+    ModelRun,
+    ModelRunStatus,
+)
 
 # ============================================================================
 # PYDANTIC MODEL TESTS

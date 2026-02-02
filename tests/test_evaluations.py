@@ -5,7 +5,6 @@ Tests for the evaluations endpoint wrapper.
 from unittest.mock import patch
 
 import pytest
-
 import trustmodel
 from trustmodel.models.evaluation import EvaluationStatus
 
