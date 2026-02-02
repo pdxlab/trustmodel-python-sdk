@@ -53,7 +53,7 @@ class EvaluationScore(BaseModel):
     """Individual evaluation score for a category."""
 
     category: str
-    score: float = Field(..., ge=0.0, le=1.0, description="Score between 0 and 1")
+    score: float = Field(..., ge=0.0, le=100.0, description="Score between 0 and 100")
     max_score: float = Field(default=1.0, description="Maximum possible score")
     details: Optional[dict[str, Any]] = Field(default=None, description="Additional score details")
 
@@ -123,7 +123,7 @@ class Evaluation(BaseModel):
     application_description: Optional[str] = None
     domain_expert_description: Optional[str] = None
     completion_percentage: int = Field(..., ge=0, le=100)
-    overall_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    overall_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     scores: list[EvaluationScore] = Field(default_factory=list)
     categories: list[str] = Field(default_factory=list)
     created_at: datetime

@@ -2,6 +2,16 @@
 Data models and types for the TrustModel SDK.
 """
 
+from .batch_job import (
+    BatchJob,
+    BatchJobCreate,
+    BatchJobList,
+    BatchJobStatus,
+    BatchJobType,
+    CrossModelSummary,
+    ModelRun,
+    ModelRunStatus,
+)
 from .credits import Credits
 from .evaluation import (
     ApplicationType,
@@ -25,4 +35,12 @@ __all__ = [
     "Model",
     "APIKeySource",
     "Credits",
+    "BatchJob",
+    "BatchJobCreate",
+    "BatchJobList",
+    "BatchJobStatus",
+    "BatchJobType",
+    "ModelRun",
+    "ModelRunStatus",
+    "CrossModelSummary",
 ]
