@@ -163,12 +163,15 @@ class TestBatchJobCreateModel:
         create_data = BatchJobCreate(
             batch_type="model_evaluation",
             name="GPT vs Claude Comparison",
-            model_ids=["model-1", "model-2"],
+            models=[
+                {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
+                {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
+            ],
             evaluation_config={"type": "comprehensive"},
         )
         assert create_data.batch_type == "model_evaluation"
         assert create_data.name == "GPT vs Claude Comparison"
-        assert len(create_data.model_ids) == 2
+        assert len(create_data.models) == 2
 
     def test_create_model_with_description(self):
         """Test BatchJobCreate with optional description."""
@@ -176,7 +179,10 @@ class TestBatchJobCreateModel:
             batch_type="model_score_comparison",
             name="Safety Evaluation",
             description="Evaluate safety metrics across models",
-            model_ids=["safety-model-1", "safety-model-2"],
+            models=[
+                {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
+                {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
+            ],
             evaluation_config={"categories": ["safety"]},
         )
         assert create_data.description == "Evaluate safety metrics across models"
@@ -187,17 +193,17 @@ class TestBatchJobCreateModel:
             BatchJobCreate(
                 batch_type="invalid_type",
                 name="Test",
-                model_ids=["1"],
+                models=[{"vendor_identifier": "openai", "model_identifier": "gpt-4"}],
                 evaluation_config={},
             )
 
     def test_create_model_validates_model_ids(self):
-        """Test model_ids cannot be empty."""
+        """Test models cannot be empty."""
         with pytest.raises(ValueError):
             BatchJobCreate(
                 batch_type="model_evaluation",
                 name="Test",
-                model_ids=[],
+                models=[],
                 evaluation_config={},
             )
 
@@ -412,12 +418,16 @@ class TestBatchJobsIntegration:
             batch_type="model_evaluation",
             name="Integration Test Batch",
             description="Testing the complete workflow",
-            model_ids=["gpt-4", "claude-3", "llama-2"],
+            models=[
+                {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
+                {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
+                {"vendor_identifier": "meta", "model_identifier": "llama-2"},
+            ],
             evaluation_config={"type": "comprehensive", "categories": ["accuracy", "safety"]},
         )
 
         assert create_input.batch_type == "model_evaluation"
-        assert len(create_input.model_ids) == 3
+        assert len(create_input.models) == 3
         assert create_input.evaluation_config["type"] == "comprehensive"
 
     def test_batch_job_with_results(self):
@@ -495,12 +505,12 @@ class TestBatchJobsIntegration:
             )
 
     def test_error_handling_invalid_model_ids(self):
-        """Test that invalid model_ids raise error."""
+        """Test that invalid models raise error."""
         with pytest.raises(ValueError):
             BatchJobCreate(
                 batch_type="model_evaluation",
                 name="No Models",
-                model_ids=[],
+                models=[],
                 evaluation_config={},
             )
 
@@ -514,14 +524,18 @@ class TestBatchJobsEdgeCases:
 
     def test_large_batch_job(self):
         """Test handling large batch job with many models."""
-        model_ids = [f"model-{i}" for i in range(100)]
+        models = [
+            {"vendor_identifier": "openai" if i % 3 == 0 else "anthropic" if i % 3 == 1 else "mistralai",
+             "model_identifier": f"model-{i}"}
+            for i in range(100)
+        ]
         create_data = BatchJobCreate(
             batch_type="model_evaluation",
             name="Large Batch",
-            model_ids=model_ids,
+            models=models,
             evaluation_config={},
         )
-        assert len(create_data.model_ids) == 100
+        assert len(create_data.models) == 100
 
     def test_batch_job_with_empty_results(self):
         """Test batch job with no model runs yet."""

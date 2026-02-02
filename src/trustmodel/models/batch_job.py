@@ -97,7 +97,7 @@ class BatchJobCreate(BaseModel):
     )
     models: list[ModelSpecification] = Field(
         ...,
-        min_items=1,
+        min_length=1,
         description="List of models to evaluate with vendor and model identifiers"
     )
     evaluation_config: dict[str, Any] = Field(
