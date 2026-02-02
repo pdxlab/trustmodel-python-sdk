@@ -159,7 +159,7 @@ class BatchJobsEndpoint:
         response = self._client.get("/sdk/v1/batch-jobs/", params=params)
         return BatchJobList(**response)
 
-    def get(self, batch_job_id: str | UUID) -> BatchJob:
+    def get(self, batch_job_id: Union[str, UUID]) -> BatchJob:
         """
         Get detailed status of a batch job.
 
