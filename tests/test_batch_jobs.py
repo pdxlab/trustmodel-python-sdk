@@ -30,6 +30,7 @@ from trustmodel.models.batch_job import (
 # PYDANTIC MODEL TESTS
 # ============================================================================
 
+
 class TestBatchJobTypeEnum:
     """Test BatchJobType enum."""
 
@@ -375,6 +376,7 @@ class TestBatchJobListModel:
 # ENDPOINT TESTS
 # ============================================================================
 
+
 class TestBatchJobsEndpoint:
     """Test BatchJobsEndpoint functionality."""
 
@@ -388,41 +390,42 @@ class TestBatchJobsEndpoint:
         """Test endpoint has create method."""
         mock_client = MagicMock(spec=TrustModelClient)
         endpoint = BatchJobsEndpoint(mock_client)
-        assert hasattr(endpoint, 'create')
+        assert hasattr(endpoint, "create")
         assert callable(endpoint.create)
 
     def test_endpoint_has_list_method(self):
         """Test endpoint has list method."""
         mock_client = MagicMock(spec=TrustModelClient)
         endpoint = BatchJobsEndpoint(mock_client)
-        assert hasattr(endpoint, 'list')
+        assert hasattr(endpoint, "list")
         assert callable(endpoint.list)
 
     def test_endpoint_has_get_method(self):
         """Test endpoint has get method."""
         mock_client = MagicMock(spec=TrustModelClient)
         endpoint = BatchJobsEndpoint(mock_client)
-        assert hasattr(endpoint, 'get')
+        assert hasattr(endpoint, "get")
         assert callable(endpoint.get)
 
     def test_endpoint_has_list_by_status_method(self):
         """Test endpoint has list_by_status method."""
         mock_client = MagicMock(spec=TrustModelClient)
         endpoint = BatchJobsEndpoint(mock_client)
-        assert hasattr(endpoint, 'list_by_status')
+        assert hasattr(endpoint, "list_by_status")
         assert callable(endpoint.list_by_status)
 
     def test_endpoint_has_list_by_type_method(self):
         """Test endpoint has list_by_type method."""
         mock_client = MagicMock(spec=TrustModelClient)
         endpoint = BatchJobsEndpoint(mock_client)
-        assert hasattr(endpoint, 'list_by_type')
+        assert hasattr(endpoint, "list_by_type")
         assert callable(endpoint.list_by_type)
 
 
 # ============================================================================
 # INTEGRATION TESTS
 # ============================================================================
+
 
 class TestBatchJobsIntegration:
     """Integration tests for batch jobs feature."""
@@ -546,6 +549,7 @@ class TestBatchJobsIntegration:
 # ============================================================================
 # PERFORMANCE AND EDGE CASE TESTS
 # ============================================================================
+
 
 class TestBatchJobsEdgeCases:
     """Test edge cases and boundary conditions."""

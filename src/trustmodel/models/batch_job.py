@@ -14,12 +14,10 @@ class ModelSpecification(BaseModel):
     """Specification for a model to evaluate in a batch job."""
 
     vendor_identifier: str = Field(
-        ...,
-        description="Vendor identifier (e.g., 'openai', 'anthropic')"
+        ..., description="Vendor identifier (e.g., 'openai', 'anthropic')"
     )
     model_identifier: str = Field(
-        ...,
-        description="Model identifier (e.g., 'gpt-4', 'claude-3-opus')"
+        ..., description="Model identifier (e.g., 'gpt-4', 'claude-3-opus')"
     )
 
     model_config = ConfigDict(use_enum_values=True)
@@ -83,38 +81,24 @@ class BatchJobCreate(BaseModel):
     """Request model for creating a batch job."""
 
     batch_type: BatchJobType = Field(
-        default=BatchJobType.MODEL_EVALUATION,
-        description="Type of batch job"
+        default=BatchJobType.MODEL_EVALUATION, description="Type of batch job"
     )
-    name: str = Field(
-        ...,
-        max_length=255,
-        description="Human-readable name for the batch"
-    )
+    name: str = Field(..., max_length=255, description="Human-readable name for the batch")
     description: Optional[str] = Field(
-        default=None,
-        description="Optional description of the batch"
+        default=None, description="Optional description of the batch"
     )
     models: list[ModelSpecification] = Field(
         ...,
         min_length=1,
-        description="List of models to evaluate with vendor and model identifiers"
+        description="List of models to evaluate with vendor and model identifiers",
     )
-    evaluation_config: dict[str, Any] = Field(
-        ...,
-        description="Configuration for evaluations"
-    )
+    evaluation_config: dict[str, Any] = Field(..., description="Configuration for evaluations")
     categories: Optional[list[str]] = Field(
-        default=None,
-        description="Assessment categories to evaluate"
+        default=None, description="Assessment categories to evaluate"
     )
-    test_set_id: Optional[str] = Field(
-        default=None,
-        description="Optional test set ID"
-    )
+    test_set_id: Optional[str] = Field(default=None, description="Optional test set ID")
     api_key: Optional[str] = Field(
-        default=None,
-        description="Optional custom API key for BYOK connections"
+        default=None, description="Optional custom API key for BYOK connections"
     )
 
     model_config = ConfigDict(use_enum_values=True)
