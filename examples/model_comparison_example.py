@@ -6,44 +6,36 @@ This example demonstrates how to use the TrustModel SDK to compare
 multiple AI models in parallel using batch jobs with webhook notifications.
 
 Features:
-- Create a model comparison batch job
+- Create a model comparison batch job with new API format
 - Configure webhooks to receive notifications
-- Monitor batch progress
-- Process comparison results
+- Monitor batch progress with polling
+- Process comparison results (per-model and cross-model analysis)
 """
 
 import time
-import hmac
-import hashlib
-import json
 from trustmodel import TrustModelClient
-from trustmodel.models.batch_job import BatchJobCreate
 
 
 def example_basic_comparison():
     """
     Basic example: Create a model comparison batch job without webhooks.
+    Uses the refactored API with vendor_identifier and model_identifier.
     """
     print("=" * 80)
     print("EXAMPLE 1: Basic Model Comparison (No Webhooks)")
     print("=" * 80)
 
-    # Initialize client
     client = TrustModelClient(api_key="tm-your-api-key-here")
 
-    # Create comparison batch with 2 models
     comparison = client.batch_jobs.create(
         batch_type="model_score_comparison",
-        name="GPT-4 vs Claude 3 Comparison",
-        description="Comprehensive comparison between GPT-4 and Claude 3 Opus",
-        model_ids=[
-            "openai/gpt-4",
-            "anthropic/claude-3-opus",
+        name="GPT-5.2 vs Claude Comparison",
+        description="Comprehensive comparison between GPT-5.2 and Claude models",
+        models=[
+            {"vendor_identifier": "openai", "model_identifier": "gpt-5.2"},
+            {"vendor_identifier": "anthropic", "model_identifier": "claude-haiku-4-5"},
         ],
-        evaluation_config={
-            "type": "comprehensive",
-            "test_count": 100,
-        }
+        evaluation_config={"type": "comprehensive"}
     )
 
     print(f"✓ Batch created: {comparison.id}")
@@ -58,6 +50,7 @@ def example_basic_comparison():
 def example_comparison_with_polling():
     """
     Example: Create comparison and poll for results.
+    Demonstrates progress monitoring with 30-second polling intervals.
     """
     print("=" * 80)
     print("EXAMPLE 2: Model Comparison with Polling")
@@ -65,15 +58,14 @@ def example_comparison_with_polling():
 
     client = TrustModelClient(api_key="tm-your-api-key-here")
 
-    # Create batch
     comparison = client.batch_jobs.create(
         batch_type="model_score_comparison",
         name="Multi-Model Comparison",
-        description="Comparing 3 models",
-        model_ids=[
-            "openai/gpt-4",
-            "anthropic/claude-3-opus",
-            "google/gemini-pro",
+        description="Comparing 3 models with polling",
+        models=[
+            {"vendor_identifier": "openai", "model_identifier": "gpt-5.2"},
+            {"vendor_identifier": "anthropic", "model_identifier": "claude-haiku-4-5"},
+            {"vendor_identifier": "mistralai", "model_identifier": "ministral-8b-2512"},
         ],
         evaluation_config={
             "type": "comprehensive",
@@ -84,33 +76,26 @@ def example_comparison_with_polling():
     print(f"  Status: {comparison.status}")
     print()
 
-    # Poll for completion
     print("Monitoring progress...")
-    max_wait = 300  # 5 minutes
-    start_time = time.time()
-
-    while True:
+    max_attempts = 120
+    for attempt in range(max_attempts):
         batch = client.batch_jobs.get(comparison.id)
 
-        print(
-            f"  Progress: {batch.completion_percentage}% "
-            f"({batch.completed_models + batch.failed_models}/{batch.total_models} complete)"
-        )
+        pct = batch.completion_percentage
+        done = batch.completed_models
+        total = batch.total_models
+        status = batch.status
 
-        if batch.status in ["completed", "partially_completed", "failed"]:
-            print(f"✓ Batch completed with status: {batch.status}")
+        print(f"[{attempt:3d}] {pct:3d}% | {done}/{total} models | {status}")
+
+        if status in ["completed", "partially_completed", "failed"]:
+            print(f"✓ Batch completed with status: {status}")
             break
 
-        elapsed = time.time() - start_time
-        if elapsed > max_wait:
-            print(f"⚠ Timeout after {max_wait}s")
-            break
-
-        time.sleep(5)  # Poll every 5 seconds
+        time.sleep(30)
 
     print()
 
-    # Print results
     if batch.cross_model_summary:
         print("Comparison Results:")
         print(f"  Top Model: {batch.cross_model_summary.get('top_model', {}).get('model_name')}")
@@ -125,8 +110,9 @@ def example_comparison_with_webhooks():
     """
     Example: Create comparison with webhook configuration for notifications.
 
-    Note: This example shows the SDK side. The gateway handles webhook
-    triggering automatically when batch completes.
+    Webhooks are configured at the account level. The gateway automatically
+    triggers webhooks when batch completes with sdk_report_model_comparison_completed
+    or sdk_report_model_comparison_failed events.
     """
     print("=" * 80)
     print("EXAMPLE 3: Model Comparison with Webhook Notifications")
@@ -134,40 +120,32 @@ def example_comparison_with_webhooks():
 
     client = TrustModelClient(api_key="tm-your-api-key-here")
 
-    # Step 1: Configure webhooks (would be done via account settings or API)
-    # In a real scenario, the user would configure webhooks like this:
     print("Step 1: Configure webhook endpoints")
-    print("  (In a real app, configure via account settings or webhooks API)")
+    print("  (Configure via account settings or webhooks API)")
     print()
 
-    # Step 2: Create batch job
     print("Step 2: Create comparison batch")
     comparison = client.batch_jobs.create(
         batch_type="model_score_comparison",
         name="Production Model Comparison",
         description="Evaluating new models for production",
-        model_ids=[
-            "openai/gpt-4",
-            "anthropic/claude-3-opus",
-            "meta/llama-2-70b",
+        models=[
+            {"vendor_identifier": "openai", "model_identifier": "gpt-5.2"},
+            {"vendor_identifier": "anthropic", "model_identifier": "claude-haiku-4-5"},
+            {"vendor_identifier": "mistralai", "model_identifier": "ministral-8b-2512"},
         ],
-        evaluation_config={
-            "type": "production-grade",
-            "test_count": 500,
-        }
+        evaluation_config={"type": "comprehensive"}
     )
 
     print(f"✓ Batch created: {comparison.id}")
     print(f"  When complete, webhook will be triggered with results")
     print()
 
-    # Step 3: Implement webhook receiver (on user's side)
     print("Step 3: Webhook receiver setup")
     print("""
     # On your application:
     @app.route('/webhooks/model-comparison', methods=['POST'])
     def handle_comparison_webhook():
-        # Verify signature
         signature = request.headers.get('X-Webhook-Signature')
         payload = request.get_data()
 
@@ -181,7 +159,6 @@ def example_comparison_with_webhooks():
         if signature != expected_sig:
             return {'error': 'Invalid signature'}, 401
 
-        # Process notification
         event = json.loads(payload)
         event_type = event['event_type']
 
@@ -189,11 +166,9 @@ def example_comparison_with_webhooks():
             batch_results = event
             print(f"Comparison complete: {batch_results['name']}")
             print(f"Winner: {batch_results['cross_model_summary']['top_model']['model_name']}")
-            # Store results, notify user, etc.
 
         elif event_type == 'sdk_report_model_comparison_failed':
             print(f"Comparison failed: {event['error_message']}")
-            # Handle failure
 
         return {'success': True}, 200
     """)
@@ -205,6 +180,7 @@ def example_comparison_with_webhooks():
 def example_process_comparison_results():
     """
     Example: Process and analyze comparison results.
+    Demonstrates result processing for both per-model and cross-model analysis.
     """
     print("=" * 80)
     print("EXAMPLE 4: Processing Comparison Results")
@@ -212,13 +188,12 @@ def example_process_comparison_results():
 
     client = TrustModelClient(api_key="tm-your-api-key-here")
 
-    # Create and wait for batch (simplified)
     comparison = client.batch_jobs.create(
         batch_type="model_score_comparison",
         name="Result Processing Demo",
-        model_ids=[
-            "openai/gpt-4",
-            "anthropic/claude-3-opus",
+        models=[
+            {"vendor_identifier": "openai", "model_identifier": "gpt-5.2"},
+            {"vendor_identifier": "anthropic", "model_identifier": "claude-haiku-4-5"},
         ],
         evaluation_config={"type": "comprehensive"}
     )
@@ -226,7 +201,6 @@ def example_process_comparison_results():
     print(f"Batch: {comparison.id}")
     print()
 
-    # Process results
     print("Analyzing results...")
     print()
 
@@ -234,13 +208,13 @@ def example_process_comparison_results():
         print("Per-Model Results:")
         for model_id, result in comparison.per_model_results.items():
             if 'overall_score' in result:
-                print(f"  {result['model_name']} ({result['vendor']})")
+                print(f"  {result.get('model_name', model_id)} ({result.get('vendor', 'N/A')})")
                 print(f"    Score: {result['overall_score']:.2f}")
                 if 'scores' in result:
                     for category, score in result['scores'].items():
                         print(f"      {category}: {score:.2f}")
             else:
-                print(f"  {result['model_name']}: FAILED")
+                print(f"  {result.get('model_name', model_id)}: FAILED")
                 if 'error_message' in result:
                     print(f"    Error: {result['error_message']}")
         print()
