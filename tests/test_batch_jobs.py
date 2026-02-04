@@ -12,6 +12,7 @@ import uuid
 from unittest.mock import MagicMock
 
 import pytest
+
 from trustmodel.client import TrustModelClient
 from trustmodel.endpoints.batch_jobs import BatchJobsEndpoint
 from trustmodel.models.batch_job import (

@@ -5,6 +5,7 @@ Tests for the main TrustModelClient class.
 from unittest.mock import Mock, patch
 
 import pytest
+
 import trustmodel
 from trustmodel.exceptions import (
     APIError,
