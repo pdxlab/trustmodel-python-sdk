@@ -114,7 +114,7 @@ class BatchJobCreate(BaseModel):
     )
     api_key: Optional[str] = Field(
         default=None,
-        description="Optional custom API key for BYOK (Bring Your Own Key) connections"
+        description="Optional custom API key for BYOK connections"
     )
 
     model_config = ConfigDict(use_enum_values=True)

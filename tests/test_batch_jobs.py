@@ -523,9 +523,12 @@ class TestBatchJobsEdgeCases:
 
     def test_large_batch_job(self):
         """Test handling large batch job with many models."""
+        vendors = ["openai", "anthropic", "mistralai"]
         models = [
-            {"vendor_identifier": "openai" if i % 3 == 0 else "anthropic" if i % 3 == 1 else "mistralai",
-             "model_identifier": f"model-{i}"}
+            {
+                "vendor_identifier": vendors[i % 3],
+                "model_identifier": f"model-{i}",
+            }
             for i in range(100)
         ]
         create_data = BatchJobCreate(
