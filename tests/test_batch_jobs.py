@@ -163,8 +163,14 @@ class TestBatchJobCreateModel:
             batch_type="model_evaluation",
             name="GPT vs Claude Comparison",
             models=[
-                {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
-                {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
+                {
+                    "vendor_identifier": "openai",
+                    "model_identifier": "gpt-4",
+                },
+                {
+                    "vendor_identifier": "anthropic",
+                    "model_identifier": "claude-3-opus",
+                },
             ],
             evaluation_config={"type": "comprehensive"},
         )
@@ -179,8 +185,14 @@ class TestBatchJobCreateModel:
             name="Safety Evaluation",
             description="Evaluate safety metrics across models",
             models=[
-                {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
-                {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
+                {
+                    "vendor_identifier": "openai",
+                    "model_identifier": "gpt-4",
+                },
+                {
+                    "vendor_identifier": "anthropic",
+                    "model_identifier": "claude-3-opus",
+                },
             ],
             evaluation_config={"categories": ["safety"]},
         )
@@ -192,7 +204,12 @@ class TestBatchJobCreateModel:
             BatchJobCreate(
                 batch_type="invalid_type",
                 name="Test",
-                models=[{"vendor_identifier": "openai", "model_identifier": "gpt-4"}],
+                models=[
+                    {
+                        "vendor_identifier": "openai",
+                        "model_identifier": "gpt-4",
+                    }
+                ],
                 evaluation_config={},
             )
 
@@ -418,11 +435,23 @@ class TestBatchJobsIntegration:
             name="Integration Test Batch",
             description="Testing the complete workflow",
             models=[
-                {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
-                {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
-                {"vendor_identifier": "meta", "model_identifier": "llama-2"},
+                {
+                    "vendor_identifier": "openai",
+                    "model_identifier": "gpt-4",
+                },
+                {
+                    "vendor_identifier": "anthropic",
+                    "model_identifier": "claude-3-opus",
+                },
+                {
+                    "vendor_identifier": "meta",
+                    "model_identifier": "llama-2",
+                },
             ],
-            evaluation_config={"type": "comprehensive", "categories": ["accuracy", "safety"]},
+            evaluation_config={
+                "type": "comprehensive",
+                "categories": ["accuracy", "safety"],
+            },
         )
 
         assert create_input.batch_type == "model_evaluation"
