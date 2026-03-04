@@ -6,9 +6,11 @@ import warnings
 from unittest.mock import Mock, patch
 
 import pytest
+import requests
 
 from trustmodel.utils.version import (
     check_compatibility,
+    check_for_updates,
     compare_versions,
     deprecate,
     deprecated,
@@ -215,11 +217,6 @@ class TestVersionUtilities:
     @patch("trustmodel.utils.version.requests.get")
     def test_check_for_updates_failure(self, mock_get):
         """Test update check failure handling."""
-        import requests
-
-        from trustmodel.utils.version import check_for_updates
-
-        # Mock request failure
         mock_get.side_effect = requests.RequestException("Network error")
 
         result = check_for_updates()

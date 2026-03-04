@@ -377,6 +377,191 @@ status = client.evaluations.get_status(evaluation_id)
 print(f"Progress: {status['completion_percentage']}%")
 ```
 
+### Batch Jobs & Model Comparison
+
+Evaluate multiple models efficiently using batch jobs. Batch jobs are ideal for comparing models, running high-volume evaluations, and reducing API quota usage.
+
+#### Creating Batch Evaluations
+
+Create a batch to evaluate multiple models in parallel:
+
+```python
+# Create a batch to evaluate multiple models
+batch = client.batch_jobs.create(
+    batch_type="model_evaluation",
+    name="GPT-4 vs Claude-3 Evaluation",
+    description="Comparing GPT-4 and Claude-3 performance on safety and bias",
+    models=[
+        {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
+        {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
+    ],
+    evaluation_config={"type": "comprehensive", "test_count": 50},
+    categories=["safety", "bias"],  # Optional: specify evaluation categories
+)
+
+print(f"Batch created with ID: {batch.id}")
+print(f"Status: {batch.status}")
+print(f"Total models: {batch.total_models}")
+```
+
+**Batch Types:**
+
+| Type | Purpose |
+|------|---------|
+| `model_evaluation` | Evaluate multiple models independently |
+| `model_score_comparison` | Compare models side-by-side with ranking |
+
+**Optional Parameters:**
+
+- `categories`: List of evaluation categories (e.g., `["safety", "bias", "performance"]`)
+- `api_key`: Your vendor API key for BYOK evaluations across all models
+- `test_set_id`: Use a specific test set instead of the default
+- `description`: Human-readable description of the batch
+
+#### Model Comparison Batch
+
+Create a batch specifically for comparing multiple models:
+
+```python
+# Create a comparison batch
+comparison = client.batch_jobs.create(
+    batch_type="model_score_comparison",
+    name="Q1 2024 Model Comparison",
+    description="Comparing latest models across all categories",
+    models=[
+        {"vendor_identifier": "openai", "model_identifier": "gpt-5.2"},
+        {"vendor_identifier": "anthropic", "model_identifier": "claude-haiku-4-5"},
+        {"vendor_identifier": "mistralai", "model_identifier": "ministral-8b-2512"},
+    ],
+    evaluation_config={"type": "comprehensive"},
+)
+
+print(f"Comparison batch created: {comparison.id}")
+```
+
+#### Monitoring Batch Progress
+
+Poll for batch completion and get progress updates:
+
+```python
+import time
+
+batch = client.batch_jobs.get(batch_id)
+
+# Check current status
+print(f"Status: {batch.status}")
+print(f"Progress: {batch.completion_percentage}%")
+print(f"Completed: {batch.completed_models}/{batch.total_models}")
+print(f"Failed: {batch.failed_models}")
+
+# Poll until completion (example with 5-second intervals)
+max_attempts = 120  # 10 minutes
+for attempt in range(max_attempts):
+    batch = client.batch_jobs.get(batch_id)
+
+    print(f"[{attempt}] {batch.completion_percentage}% | {batch.completed_models}/{batch.total_models} | {batch.status}")
+
+    if batch.status in ["completed", "partially_completed", "failed"]:
+        break
+
+    time.sleep(5)
+```
+
+#### Batch Status Values
+
+| Status | Meaning |
+|--------|---------|
+| `pending` | Batch created, waiting to start |
+| `processing` | Batch is actively evaluating models |
+| `completed` | All models completed successfully |
+| `partially_completed` | Some models completed, some failed |
+| `failed` | Batch failed to process |
+
+#### Understanding Batch Results
+
+Access detailed results after batch completion:
+
+```python
+batch = client.batch_jobs.get(batch_id)
+
+print(f"Overall Status: {batch.status}")
+print(f"Completion: {batch.completion_percentage}%")
+
+# Per-model results
+if batch.per_model_results:
+    for model_id, result in batch.per_model_results.items():
+        if "overall_score" in result:
+            print(f"{result['model_name']}: {result['overall_score']} ✓")
+            if "scores" in result:
+                for category, score in result["scores"].items():
+                    print(f"  - {category}: {score}")
+        else:
+            print(f"{result['model_name']}: FAILED - {result.get('error_message')}")
+
+# Cross-model comparison (for model_score_comparison batches)
+if batch.cross_model_summary:
+    summary = batch.cross_model_summary
+
+    print("\n=== Ranking ===")
+    for i, model_result in enumerate(summary.get("all_scores_sorted", []), 1):
+        print(f"{i}. {model_result['model_name']}: {model_result['score']:.2f}")
+
+    if summary.get("top_model"):
+        print(f"\n🏆 Top Performer: {summary['top_model']['model_name']}")
+
+    if summary.get("average_score"):
+        print(f"📈 Average Score: {summary['average_score']:.2f}")
+
+    if summary.get("score_range"):
+        sr = summary["score_range"]
+        print(f"📉 Score Range: {sr['min']:.2f} - {sr['max']:.2f}")
+```
+
+**Result Structure:**
+
+Each model in `per_model_results` contains:
+- `model_name`: Model display name
+- `vendor`: Vendor identifier
+- `overall_score`: Score from 0-100 (if successful)
+- `scores`: Detailed category scores
+- `completed_at`: When the evaluation completed
+- `error_message`: Error details (if failed)
+
+**Cross-Model Summary** contains:
+- `top_model`: Best performing model
+- `bottom_model`: Lowest performing model
+- `average_score`: Mean score across all models
+- `score_range`: Min/max scores
+- `all_scores_sorted`: All models ranked by score
+
+#### Listing Batch Jobs
+
+List and filter batch jobs:
+
+```python
+# List all batch jobs
+batches = client.batch_jobs.list()
+
+# Filter by type
+model_evals = client.batch_jobs.list(batch_type="model_evaluation")
+
+# Filter by status
+completed = client.batch_jobs.list(status="completed")
+
+# Pagination
+page_2 = client.batch_jobs.list(limit=20, offset=20)
+
+# Combine filters
+active = client.batch_jobs.list(
+    batch_type="model_score_comparison",
+    status="processing"
+)
+
+# Access results
+for batch in batches.results:
+    print(f"{batch.name}: {batch.status} ({batch.completion_percentage}%)")
+```
+
 ### Configuration
 
 Discover available options for evaluations:
@@ -466,6 +651,187 @@ except APIError as e:
 | `ModelNotFoundError` | Requested model doesn't exist |
 | `EvaluationNotFoundError` | Requested evaluation doesn't exist |
 | `APIError` | General API error (base class) |
+
+## Rate Limiting
+
+TrustModel implements rate limiting to ensure fair usage and system stability. Understanding and managing rate limits is important for building reliable applications.
+
+### Rate Limit Plans
+
+Your rate limit depends on your subscription plan:
+
+| Plan | Requests/Hour | Cost per Request |
+|------|---------------|------------------|
+| **Free** | 100 | Variable (see costs below) |
+| **Starter** | 1,000 | Variable |
+| **Pro** | 10,000 | Variable |
+| **Enterprise** | Unlimited | Custom pricing |
+
+### Request Costs
+
+Different HTTP methods have different quota costs:
+
+| Method | Quota Cost | Examples |
+|--------|-----------|----------|
+| `GET` | 1 | `list()`, `get()`, `get_status()` |
+| `POST` | 2 | `create()`, batch job creation |
+| `PATCH` | 2 | Updates |
+| `PUT` | 2 | Replacements |
+| `DELETE` | 3 | Deletions |
+
+### Rate Limit Headers
+
+Every API response includes rate limit information in headers:
+
+```python
+import trustmodel
+
+client = trustmodel.TrustModelClient(api_key="tm-your-key")
+
+try:
+    evaluation = client.evaluations.create(
+        model_identifier="gpt-4",
+        vendor_identifier="openai"
+    )
+except trustmodel.RateLimitError as e:
+    print(f"Rate limit exceeded: {e.message}")
+    if hasattr(e, 'retry_after'):
+        print(f"Retry after: {e.retry_after} seconds")
+```
+
+**Rate Limit Headers in Response:**
+
+- `X-RateLimit-Limit`: Maximum requests allowed per hour
+- `X-RateLimit-Remaining`: Requests remaining in current hour
+- `X-RateLimit-Reset`: UNIX timestamp when limit resets
+
+**Rate Limit Response (HTTP 429):**
+
+```json
+{
+  "detail": "Rate limit exceeded. Maximum 100 requests per hour.",
+  "code": "rate_limit_exceeded",
+  "limit": 100,
+  "requests_used": 100,
+  "reset_at": 1706515200,
+  "retry_after_seconds": 3600
+}
+```
+
+### Handling Rate Limits
+
+The SDK automatically retries rate-limited requests with exponential backoff:
+
+```python
+from trustmodel import RateLimitError
+
+try:
+    evaluation = client.evaluations.create(
+        model_identifier="gpt-4",
+        vendor_identifier="openai",
+        categories=["safety", "bias"]
+    )
+except RateLimitError as e:
+    print(f"Rate limit exceeded after retries: {e.message}")
+    print(f"Current usage: {e.status_code}")
+```
+
+**Automatic Retry Strategy:**
+- Retries up to 3 times (configurable via `max_retries` parameter)
+- Uses exponential backoff: 1s, 2s, 4s, 8s, etc.
+- Automatically retries on: 429, 500, 502, 503, 504
+
+### Rate Limiting Best Practices
+
+**1. Monitor Your Usage**
+
+```python
+# Check credit balance which indicates usage
+credits = client.credits.get_balance()
+print(f"Credits Used: {credits.credits_used}")
+print(f"Credits Remaining: {credits.credits_remaining}")
+```
+
+**2. Use Batch Jobs for High Volume**
+
+Batch jobs are more efficient and cost fewer quota units per evaluation:
+
+```python
+batch = client.batch_jobs.create(
+    batch_type="model_evaluation",
+    name="Bulk Evaluation",
+    models=[
+        {"vendor_identifier": "openai", "model_identifier": "gpt-4"},
+        {"vendor_identifier": "anthropic", "model_identifier": "claude-3-opus"},
+        {"vendor_identifier": "google", "model_identifier": "gemini-1.5"},
+    ],
+    evaluation_config={"type": "comprehensive"}
+)
+
+print(f"Batch created: 1 POST (2 quota) for 3 models instead of 3 POSTs (6 quota)")
+```
+
+**3. Implement Exponential Backoff**
+
+The SDK handles this automatically, but you can also implement custom logic:
+
+```python
+import time
+from trustmodel import RateLimitError
+
+max_retries = 5
+for attempt in range(max_retries):
+    try:
+        result = client.evaluations.create(...)
+        break
+    except RateLimitError:
+        if attempt < max_retries - 1:
+            wait_time = 2 ** attempt
+            print(f"Rate limited. Waiting {wait_time} seconds...")
+            time.sleep(wait_time)
+        else:
+            raise
+```
+
+**4. Plan Your Requests**
+
+Calculate estimated quota before making requests:
+
+```python
+# Example calculation
+models_to_evaluate = 10
+evaluation_creates = 10  # 10 models * 2 quota each = 20
+status_checks = 50  # Poll 50 times * 1 quota each = 50
+total_quota_needed = evaluation_creates + status_checks
+print(f"Estimated quota needed: {total_quota_needed}")
+
+current_plan_limit = 100
+remaining = 75
+
+if total_quota_needed <= remaining:
+    print("Proceeding with evaluations")
+else:
+    print("Insufficient quota, consider upgrading plan")
+```
+
+**5. Configure Custom Timeouts and Retries**
+
+```python
+client = trustmodel.TrustModelClient(
+    api_key="tm-your-key",
+    timeout=120,  # Increase timeout for large requests
+    max_retries=5  # More aggressive retry for rate limits
+)
+```
+
+### Upgrading Your Plan
+
+If you consistently hit rate limits:
+
+1. Visit the [TrustModel Dashboard](https://app.trustmodel.ai/app/keys)
+2. Go to "Billing" or "Plan Settings"
+3. Select a higher tier (Starter, Pro, or Enterprise)
+4. Limits update immediately
 
 ## Webhook Notifications
 

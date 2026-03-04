@@ -11,6 +11,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from .endpoints.batch_jobs import BatchJobsEndpoint
 from .endpoints.config import ConfigEndpoint
 from .endpoints.credits import CreditsEndpoint
 from .endpoints.evaluations import EvaluationsEndpoint
@@ -97,6 +98,7 @@ class TrustModelClient:
         self.evaluations = EvaluationsEndpoint(self)
         self.credits = CreditsEndpoint(self)
         self.config = ConfigEndpoint(self)
+        self.batch_jobs = BatchJobsEndpoint(self)
 
     def _request(
         self,
