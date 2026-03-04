@@ -2,7 +2,9 @@
 Batch jobs endpoint wrapper for the TrustModel SDK.
 """
 
-from typing import TYPE_CHECKING, Any, Optional, Union
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from ..models.batch_job import BatchJob, BatchJobList, ModelSpecification
@@ -19,19 +21,19 @@ class BatchJobsEndpoint:
     comparing multiple models in parallel.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     def create(
         self,
         batch_type: str,
         name: str,
-        models: list[Union[dict[str, str], ModelSpecification]],
+        models: list[dict[str, str] | ModelSpecification],
         evaluation_config: dict[str, Any],
-        description: Optional[str] = None,
-        categories: Optional[list[str]] = None,
-        test_set_id: Optional[str] = None,
-        api_key: Optional[str] = None,
+        description: str | None = None,
+        categories: list[str] | None = None,
+        test_set_id: str | None = None,
+        api_key: str | None = None,
     ) -> BatchJob:
         """
         Create a new batch evaluation job.
@@ -104,8 +106,8 @@ class BatchJobsEndpoint:
 
     def list(
         self,
-        batch_type: Optional[str] = None,
-        status: Optional[str] = None,
+        batch_type: str | None = None,
+        status: str | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> BatchJobList:
@@ -157,7 +159,7 @@ class BatchJobsEndpoint:
         response = self._client.get("/sdk/v1/batch-jobs/", params=params)
         return BatchJobList(**response)
 
-    def get(self, batch_job_id: Union[str, UUID]) -> BatchJob:
+    def get(self, batch_job_id: str | UUID) -> BatchJob:
         """
         Get detailed status of a batch job.
 

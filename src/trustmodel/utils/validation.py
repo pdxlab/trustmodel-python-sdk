@@ -2,8 +2,9 @@
 Input validation utilities.
 """
 
+from __future__ import annotations
+
 import re
-from typing import Optional
 
 from ..exceptions import ValidationError
 
@@ -47,7 +48,7 @@ def validate_model_identifier(model_identifier: str) -> None:
         )
 
 
-def validate_categories(categories: Optional[list]) -> None:
+def validate_categories(categories: list | None) -> None:
     """
     Validate evaluation categories.
 

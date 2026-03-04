@@ -2,9 +2,11 @@
 Main client class for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 import json
 import logging
-from typing import Any, Optional
+from typing import Any
 from urllib.parse import urljoin
 
 import requests
@@ -59,7 +61,7 @@ class TrustModelClient:
         base_url: str = "https://api.trustmodel.ai",
         timeout: int = 60,
         max_retries: int = 3,
-        user_agent: Optional[str] = None,
+        user_agent: str | None = None,
     ) -> None:
         # Validate API key
         validate_api_key(api_key)
@@ -104,8 +106,8 @@ class TrustModelClient:
         self,
         method: str,
         endpoint: str,
-        data: Optional[dict[str, Any]] = None,
-        params: Optional[dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
         Make an HTTP request to the TrustModel API.
@@ -231,15 +233,15 @@ class TrustModelClient:
             error_code=error_code,
         )
 
-    def get(self, endpoint: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def get(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """Make a GET request."""
         return self._request("GET", endpoint, params=params)
 
-    def post(self, endpoint: str, data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def post(self, endpoint: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
         """Make a POST request."""
         return self._request("POST", endpoint, data=data)
 
-    def put(self, endpoint: str, data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def put(self, endpoint: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
         """Make a PUT request."""
         return self._request("PUT", endpoint, data=data)
 
@@ -252,7 +254,7 @@ class TrustModelClient:
         if self._session:
             self._session.close()
 
-    def __enter__(self) -> "TrustModelClient":
+    def __enter__(self) -> TrustModelClient:
         """Support for context manager."""
         return self
 

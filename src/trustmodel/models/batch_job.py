@@ -2,12 +2,14 @@
 Batch job-related data models for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 from datetime import datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from trustmodel.compat import BaseModel, ConfigDict, Field
 
 
 class ModelSpecification(BaseModel):
@@ -52,17 +54,17 @@ class ModelRunStatus(str, Enum):
 class ModelRun(BaseModel):
     """Individual model run within a batch job."""
 
-    id: Optional[UUID] = None
-    model_id: Optional[str] = None
+    id: UUID | None = None
+    model_id: str | None = None
     model_name: str
     vendor_name: str
     status: ModelRunStatus
-    overall_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
-    scores: Optional[dict[str, Any]] = None
-    error_message: Optional[str] = None
-    error_code: Optional[str] = None
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
+    overall_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    scores: dict[str, Any] | None = None
+    error_message: str | None = None
+    error_code: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 
@@ -70,10 +72,10 @@ class ModelRun(BaseModel):
 class CrossModelSummary(BaseModel):
     """Summary comparing scores across all models in a batch."""
 
-    top_model: Optional[dict[str, Any]] = None
-    bottom_model: Optional[dict[str, Any]] = None
-    average_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
-    score_range: Optional[dict[str, float]] = None
+    top_model: dict[str, Any] | None = None
+    bottom_model: dict[str, Any] | None = None
+    average_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    score_range: dict[str, float] | None = None
     all_scores_sorted: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -84,20 +86,18 @@ class BatchJobCreate(BaseModel):
         default=BatchJobType.MODEL_EVALUATION, description="Type of batch job"
     )
     name: str = Field(..., max_length=255, description="Human-readable name for the batch")
-    description: Optional[str] = Field(
-        default=None, description="Optional description of the batch"
-    )
+    description: str | None = Field(default=None, description="Optional description of the batch")
     models: list[ModelSpecification] = Field(
         ...,
         min_length=1,
         description="List of models to evaluate with vendor and model identifiers",
     )
     evaluation_config: dict[str, Any] = Field(..., description="Configuration for evaluations")
-    categories: Optional[list[str]] = Field(
+    categories: list[str] | None = Field(
         default=None, description="Assessment categories to evaluate"
     )
-    test_set_id: Optional[str] = Field(default=None, description="Optional test set ID")
-    api_key: Optional[str] = Field(
+    test_set_id: str | None = Field(default=None, description="Optional test set ID")
+    api_key: str | None = Field(
         default=None, description="Optional custom API key for BYOK connections"
     )
 
@@ -116,12 +116,12 @@ class BatchJob(BaseModel):
     completed_models: int
     failed_models: int
     completion_percentage: int = Field(..., ge=0, le=100)
-    per_model_results: Optional[dict[str, Any]] = Field(default=None)
-    cross_model_summary: Optional[CrossModelSummary] = None
+    per_model_results: dict[str, Any] | None = Field(default=None)
+    cross_model_summary: CrossModelSummary | None = None
     model_runs: list[ModelRun] = Field(default_factory=list)
     created_at: datetime
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 

@@ -2,6 +2,8 @@
 Credits endpoint wrapper for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from ..models.credits import Credits
@@ -17,7 +19,7 @@ class CreditsEndpoint:
     Provides methods to check API key credit balance and usage.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     def get_balance(self) -> Credits:

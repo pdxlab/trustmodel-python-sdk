@@ -30,7 +30,7 @@ git add . && git commit -m "Your message" && git push
 ### **GitHub Actions Optimization**
 Our CI is optimized to prevent version-specific failures:
 - **Lint & Type Check**: Single Python 3.11 (consistent results)
-- **Test Functionality**: Python 3.9, 3.10, 3.11, 3.12 (compatibility)
+- **Test Functionality**: Python 3.7, 3.8, 3.9, 3.10, 3.11, 3.12 (compatibility)
 - **No More CI Failures**: Local scripts catch everything first!
 
 ## Essential Development Commands
@@ -84,7 +84,7 @@ except ImportError:
 ### Configuration Structure
 - `pyproject.toml`: Main project configuration with Poetry, test settings, and linting rules
 - Line length: 100 characters (Black/Ruff/isort configured)
-- Python 3.9+ support with type hints throughout
+- Python 3.7+ support with type hints throughout (using `from __future__ import annotations`)
 - Coverage requirement: 80% minimum
 
 ### Testing Strategy
@@ -92,7 +92,7 @@ except ImportError:
 - Mock external API calls using unittest.mock
 - Pydantic model validation testing
 - Version utility testing with 95% coverage
-- CI runs tests across Python 3.9-3.12
+- CI runs tests across Python 3.7-3.12
 
 ## Key Implementation Details
 

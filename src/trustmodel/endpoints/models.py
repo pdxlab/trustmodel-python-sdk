@@ -2,6 +2,8 @@
 Models endpoint wrapper for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from ..models.models import APIKeySource, Model
@@ -18,7 +20,7 @@ class ModelsEndpoint:
     for evaluation.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     def list(self) -> tuple[list[Model], APIKeySource]:

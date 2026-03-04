@@ -2,13 +2,15 @@
 Custom exceptions for the TrustModel SDK.
 """
 
-from typing import Any, Optional
+from __future__ import annotations
+
+from typing import Any
 
 
 class TrustModelError(Exception):
     """Base exception for all TrustModel SDK errors."""
 
-    def __init__(self, message: str, response: Optional[dict[str, Any]] = None) -> None:
+    def __init__(self, message: str, response: dict[str, Any] | None = None) -> None:
         self.message = message
         self.response = response
         super().__init__(message)
@@ -27,8 +29,8 @@ class APIError(TrustModelError):
         self,
         message: str,
         status_code: int,
-        response: Optional[dict[str, Any]] = None,
-        error_code: Optional[str] = None,
+        response: dict[str, Any] | None = None,
+        error_code: str | None = None,
     ) -> None:
         self.status_code = status_code
         self.error_code = error_code
@@ -55,7 +57,7 @@ class InsufficientCreditsError(APIError):
         message: str,
         credits_required: int,
         credits_remaining: int,
-        response: Optional[dict[str, Any]] = None,
+        response: dict[str, Any] | None = None,
     ) -> None:
         self.credits_required = credits_required
         self.credits_remaining = credits_remaining
@@ -94,8 +96,8 @@ class ConnectionValidationError(APIError):
         self,
         message: str,
         status_code: int = 400,
-        response: Optional[dict[str, Any]] = None,
-        validation_details: Optional[dict[str, Any]] = None,
+        response: dict[str, Any] | None = None,
+        validation_details: dict[str, Any] | None = None,
     ) -> None:
         self.validation_details = validation_details or {}
         super().__init__(message, status_code, response, "connection_validation_failed")

@@ -2,7 +2,9 @@
 Evaluations endpoint wrapper for the TrustModel SDK.
 """
 
-from typing import TYPE_CHECKING, Any, Optional
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 
 from ..models.evaluation import Evaluation
 from ..utils.validation import validate_categories
@@ -18,16 +20,16 @@ class EvaluationsEndpoint:
     Provides methods to create, list, and monitor AI model evaluations.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     def create(
         self,
         model_identifier: str,
         vendor_identifier: str,
-        api_key: Optional[str] = None,
-        categories: Optional[list[str]] = None,
-        model_config_name: Optional[str] = None,
+        api_key: str | None = None,
+        categories: list[str] | None = None,
+        model_config_name: str | None = None,
         **kwargs: Any,
     ) -> Evaluation:
         """
@@ -106,8 +108,8 @@ class EvaluationsEndpoint:
         api_key: str,
         model_identifier: str,
         vendor_identifier: str = "openai",
-        model_name: Optional[str] = None,
-        model_config_name: Optional[str] = None,
+        model_name: str | None = None,
+        model_config_name: str | None = None,
         **kwargs: Any,
     ) -> Evaluation:
         """
@@ -183,7 +185,7 @@ class EvaluationsEndpoint:
         response = self._client.post("/sdk/v1/evaluate/", data=request_data)
         return Evaluation(**response)
 
-    def list(self, status: Optional[str] = None) -> list[Evaluation]:
+    def list(self, status: str | None = None) -> list[Evaluation]:
         """
         List all evaluations created with this API key.
 

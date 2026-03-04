@@ -2,11 +2,13 @@
 Evaluation-related data models.
 """
 
+from __future__ import annotations
+
 from datetime import datetime
 from enum import Enum
-from typing import Any, Optional, Union
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from trustmodel.compat import BaseModel, ConfigDict, Field
 
 
 class EvaluationStatus(str, Enum):
@@ -55,7 +57,7 @@ class EvaluationScore(BaseModel):
     category: str
     score: float = Field(..., ge=0.0, le=100.0, description="Score between 0 and 100")
     max_score: float = Field(default=1.0, description="Maximum possible score")
-    details: Optional[dict[str, Any]] = Field(default=None, description="Additional score details")
+    details: dict[str, Any] | None = Field(default=None, description="Additional score details")
 
 
 class EvaluationConfig(BaseModel):
@@ -67,31 +69,31 @@ class EvaluationConfig(BaseModel):
     categories: list[str]
     vendors: dict[str, list[dict[str, str]]]
     credits_per_category: float
-    defaults: dict[str, Union[str, list[str]]]
+    defaults: dict[str, str | list[str]]
 
 
 class EvaluationCreate(BaseModel):
     """Request model for creating an evaluation."""
 
     # Public model evaluation
-    model_identifier: Optional[str] = Field(
+    model_identifier: str | None = Field(
         default=None, description="Model identifier (e.g., 'gpt-4')"
     )
-    vendor_identifier: Optional[str] = Field(
+    vendor_identifier: str | None = Field(
         default=None, description="Vendor identifier (e.g., 'openai')"
     )
-    api_key: Optional[str] = Field(default=None, description="Your API key for BYOK evaluation")
+    api_key: str | None = Field(default=None, description="Your API key for BYOK evaluation")
 
     # Custom endpoint evaluation
-    api_endpoint: Optional[str] = Field(
+    api_endpoint: str | None = Field(
         default=None, description="Custom OpenAI-compatible API endpoint"
     )
 
     # Common fields
-    categories: Optional[list[str]] = Field(
+    categories: list[str] | None = Field(
         default=None, description="Evaluation categories (all if not specified)"
     )
-    model_config_name: Optional[str] = Field(
+    model_config_name: str | None = Field(
         default=None, description="Custom name for this evaluation"
     )
     application_type: ApplicationType = Field(
@@ -100,10 +102,10 @@ class EvaluationCreate(BaseModel):
     user_personas: list[UserPersona] = Field(
         default=[UserPersona.EXTERNAL_CUSTOMER], description="Target user personas"
     )
-    application_description: Optional[str] = Field(
+    application_description: str | None = Field(
         default=None, description="Description of your application"
     )
-    domain_expert_description: Optional[DomainExpertType] = Field(
+    domain_expert_description: DomainExpertType | None = Field(
         default=None, description="Domain expertise when using domain-expert persona"
     )
 
@@ -116,18 +118,18 @@ class Evaluation(BaseModel):
     id: int
     status: EvaluationStatus
     model_identifier: str
-    vendor_identifier: Optional[str] = None
+    vendor_identifier: str | None = None
     model_config_name: str
     application_type: ApplicationType
     user_personas: list[str]
-    application_description: Optional[str] = None
-    domain_expert_description: Optional[str] = None
+    application_description: str | None = None
+    domain_expert_description: str | None = None
     completion_percentage: int = Field(..., ge=0, le=100)
-    overall_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    overall_score: float | None = Field(default=None, ge=0.0, le=100.0)
     scores: list[EvaluationScore] = Field(default_factory=list)
     categories: list[str] = Field(default_factory=list)
     created_at: datetime
-    updated_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
+    updated_at: datetime | None = None
+    completed_at: datetime | None = None
 
     model_config = ConfigDict(use_enum_values=True)

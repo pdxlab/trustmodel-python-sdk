@@ -2,9 +2,11 @@
 Version utilities for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 import json
 import warnings
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 import requests
 
@@ -27,7 +29,7 @@ def get_version() -> str:
         return "0.1.0"
 
 
-def get_user_agent(custom_agent: Optional[str] = None) -> str:
+def get_user_agent(custom_agent: str | None = None) -> str:
     """Get the User-Agent string for HTTP requests."""
     sdk_version = get_version()
     base_agent = f"trustmodel-python-sdk/{sdk_version}"
@@ -40,8 +42,8 @@ def get_user_agent(custom_agent: Optional[str] = None) -> str:
 
 def deprecate(
     message: str,
-    version: Optional[str] = None,
-    removal_version: Optional[str] = None,
+    version: str | None = None,
+    removal_version: str | None = None,
     category: type[Warning] = DeprecationWarning,
 ) -> None:
     """
@@ -65,7 +67,7 @@ def deprecate(
 
 
 def deprecated(
-    message: str, version: Optional[str] = None, removal_version: Optional[str] = None
+    message: str, version: str | None = None, removal_version: str | None = None
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """
     Decorator to mark functions/methods as deprecated.
@@ -151,7 +153,7 @@ def compare_versions(version1: str, version2: str) -> int:
         return 0
 
 
-def check_for_updates(timeout: float = 5.0) -> Optional[dict]:
+def check_for_updates(timeout: float = 5.0) -> dict | None:
     """
     Check PyPI for newer versions of the SDK.
 
@@ -200,9 +202,7 @@ def check_for_updates(timeout: float = 5.0) -> Optional[dict]:
         return None
 
 
-def check_compatibility(
-    min_version: Optional[str] = None, max_version: Optional[str] = None
-) -> bool:
+def check_compatibility(min_version: str | None = None, max_version: str | None = None) -> bool:
     """
     Check if current SDK version is within specified compatibility range.
 

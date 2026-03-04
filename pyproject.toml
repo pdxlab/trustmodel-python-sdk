@@ -11,13 +11,15 @@ authors = [
 description = "Official Python SDK for TrustModel AI evaluation platform"
 readme = "README.md"
 license = {text = "Proprietary - TrustModel Python SDK License"}
-requires-python = ">=3.9"
+requires-python = ">=3.7"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: Other/Proprietary License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.7",
+    "Programming Language :: Python :: 3.8",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -28,9 +30,11 @@ classifiers = [
 keywords = ["ai", "evaluation", "trustmodel", "sdk", "api"]
 dependencies = [
     "requests>=2.25.0,<3.0.0",
-    "pydantic>=2.0.0,<3.0.0",
+    "pydantic>=2.0.0,<3.0.0; python_version>='3.8'",
+    "pydantic>=1.10.0,<2.0.0; python_version<'3.8'",
     "typing-extensions>=4.0.0",
     "python-dateutil>=2.8.0",
+    "importlib-metadata>=4.0.0; python_version<'3.8'",
 ]
 
 [project.optional-dependencies]
@@ -67,7 +71,7 @@ packages = ["src/trustmodel"]
 
 [tool.black]
 line-length = 100
-target-version = ['py39']
+target-version = ['py37']
 include = '\.pyi?$'
 extend-exclude = '''
 /(
@@ -108,7 +112,7 @@ module = "tests.*"
 disallow_untyped_defs = false
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py37"
 line-length = 100
 
 [tool.ruff.lint]

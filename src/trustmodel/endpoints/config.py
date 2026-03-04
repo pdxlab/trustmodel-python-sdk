@@ -2,6 +2,8 @@
 Configuration endpoints for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from ..models.evaluation import EvaluationConfig
@@ -17,7 +19,7 @@ class ConfigEndpoint:
     Provides methods to discover available options for evaluations.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     def get(self) -> EvaluationConfig:

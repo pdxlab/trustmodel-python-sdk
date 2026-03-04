@@ -2,9 +2,9 @@
 Credits-related data models.
 """
 
-from typing import Union
+from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from trustmodel.compat import BaseModel, Field, field_validator
 
 
 class Credits(BaseModel):
@@ -19,7 +19,7 @@ class Credits(BaseModel):
 
     @field_validator("credit_limit", "credits_used", "credits_remaining", mode="before")
     @classmethod
-    def validate_credits(cls, v: Union[int, str, None]) -> int:
+    def validate_credits(cls, v: int | str | None) -> int:
         """Convert credit values to integers, handling various input types."""
         if v is None:
             return 0
