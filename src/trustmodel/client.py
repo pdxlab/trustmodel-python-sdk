@@ -15,6 +15,7 @@ from .endpoints.batch_jobs import BatchJobsEndpoint
 from .endpoints.config import ConfigEndpoint
 from .endpoints.credits import CreditsEndpoint
 from .endpoints.evaluations import EvaluationsEndpoint
+from .endpoints.free_scan import FreeScanEndpoint
 from .endpoints.models import ModelsEndpoint
 from .exceptions import (
     APIError,
@@ -99,6 +100,7 @@ class TrustModelClient:
         self.credits = CreditsEndpoint(self)
         self.config = ConfigEndpoint(self)
         self.batch_jobs = BatchJobsEndpoint(self)
+        self.free_scan = FreeScanEndpoint(self)
 
     def _request(
         self,

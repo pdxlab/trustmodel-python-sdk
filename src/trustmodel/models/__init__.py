@@ -13,6 +13,7 @@ from .batch_job import (
     ModelRunStatus,
 )
 from .credits import Credits
+from .free_scan import FreeScanResult
 from .evaluation import (
     ApplicationType,
     Evaluation,
@@ -34,6 +35,7 @@ __all__ = [
     "UserPersona",
     "Model",
     "APIKeySource",
+    "FreeScanResult",
     "Credits",
     "BatchJob",
     "BatchJobCreate",

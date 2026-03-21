@@ -15,6 +15,8 @@ except ImportError:
     )
 
 from .client import TrustModelClient
+from .endpoints.free_scan import FreeScanEndpoint
+from .models.free_scan import FreeScanResult
 from .exceptions import (
     APIError,
     AuthenticationError,
@@ -38,5 +40,7 @@ __all__ = [
     "RateLimitError",
     "ValidationError",
     "InsufficientCreditsError",
+    "FreeScanEndpoint",
+    "FreeScanResult",
     "ConnectionValidationError",
 ]
