@@ -15,6 +15,16 @@ except ImportError:
     )
 
 from .client import TrustModelClient
+from .endpoints.cots import COTSEndpoint
+from .endpoints.guardrails import GuardrailsEndpoint
+from .models.cots import COTSConnection, COTSDataPull, COTSPlatform
+from .models.guardrails import (
+    GapAnalysis,
+    GuardrailEvaluationResult,
+    GuardrailRule,
+    GuardrailSet,
+    GuardrailTemplate,
+)
 from .exceptions import (
     APIError,
     AuthenticationError,
@@ -39,4 +49,14 @@ __all__ = [
     "ValidationError",
     "InsufficientCreditsError",
     "ConnectionValidationError",
+    "COTSEndpoint",
+    "GuardrailsEndpoint",
+    "COTSPlatform",
+    "COTSConnection",
+    "COTSDataPull",
+    "GuardrailTemplate",
+    "GuardrailSet",
+    "GuardrailRule",
+    "GuardrailEvaluationResult",
+    "GapAnalysis",
 ]
