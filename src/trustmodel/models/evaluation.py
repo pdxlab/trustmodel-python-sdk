@@ -72,6 +72,28 @@ class EvaluationConfig(BaseModel):
     defaults: dict[str, str | list[str]]
 
 
+class EvaluationResult(BaseModel):
+    """Evaluation result with scores and report."""
+
+    id: int
+    status: EvaluationStatus
+    completion_percentage: int = Field(..., ge=0, le=100)
+    overall_score: float | None = Field(default=None)
+    model_name: str = Field(default="")
+    model_identifier: str = Field(default="")
+    vendor_name: str = Field(default="")
+    category_scores: list[dict[str, Any]] = Field(default_factory=list)
+    subcategory_scores: list[dict[str, Any]] = Field(default_factory=list)
+    report_base64: str | None = Field(default=None)
+    template_id: str | None = Field(default=None, description="Linked evaluation run template ID")
+    credit_run_type: str | None = Field(
+        default=None, description="Credit run type: trust_model_key, byok, or custom_endpoint"
+    )
+    poll_interval: int = Field(default=10)
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
 class EvaluationCreate(BaseModel):
     """Request model for creating an evaluation."""
 
@@ -128,6 +150,7 @@ class Evaluation(BaseModel):
     overall_score: float | None = Field(default=None, ge=0.0, le=100.0)
     scores: list[EvaluationScore] = Field(default_factory=list)
     categories: list[str] = Field(default_factory=list)
+    template_id: str | None = Field(default=None, description="Linked evaluation run template ID")
     created_at: datetime
     updated_at: datetime | None = None
     completed_at: datetime | None = None

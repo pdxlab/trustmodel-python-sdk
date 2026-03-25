@@ -31,6 +31,12 @@ from .utils.version import get_user_agent, get_version
 
 logger = logging.getLogger(__name__)
 
+ENVIRONMENT_URLS = {
+    "local": "http://localhost:8000",
+    "qa": "https://api-trustmodel.pdxqa.com",
+    "production": "https://api.trustmodel.ai",
+}
+
 
 class TrustModelClient:
     """
@@ -41,24 +47,23 @@ class TrustModelClient:
 
     Args:
         api_key: Your TrustModel API key (starts with 'tm-')
-        base_url: Base URL for the TrustModel API (default: production URL)
+        base_url: Base URL for the TrustModel API. Takes precedence over ``environment``.
+        environment: Environment name ('local', 'qa', 'production'). Ignored if ``base_url`` is provided.
+            Defaults to 'production'.
         timeout: Request timeout in seconds (default: 60)
         max_retries: Maximum number of retry attempts (default: 3)
 
     Example:
         >>> import trustmodel
         >>> client = trustmodel.TrustModelClient(api_key="tm-your_key_here")
-        >>> models = client.models.list()
-        >>> evaluation = client.evaluations.create(
-        ...     model_identifier="gpt-4",
-        ...     vendor_identifier="openai"
-        ... )
+        >>> client = trustmodel.TrustModelClient(api_key="tm-your_key_here", environment="qa")
     """
 
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.trustmodel.ai",
+        base_url: str | None = None,
+        environment: str = "production",
         timeout: int = 60,
         max_retries: int = 3,
         user_agent: str | None = None,
@@ -67,7 +72,17 @@ class TrustModelClient:
         validate_api_key(api_key)
 
         self._api_key = api_key
-        self._base_url = base_url.rstrip("/")
+
+        # Resolve base URL: explicit base_url takes precedence over environment
+        if base_url:
+            self._base_url = base_url.rstrip("/")
+        else:
+            if environment not in ENVIRONMENT_URLS:
+                raise ValueError(
+                    f"Invalid environment '{environment}'. "
+                    f"Must be one of: {', '.join(ENVIRONMENT_URLS)}"
+                )
+            self._base_url = ENVIRONMENT_URLS[environment]
         self._timeout = timeout
 
         # Set up session with retries
@@ -248,6 +263,19 @@ class TrustModelClient:
     def delete(self, endpoint: str) -> dict[str, Any]:
         """Make a DELETE request."""
         return self._request("DELETE", endpoint)
+
+    def ping(self) -> bool:
+        """
+        Validate the API key by calling the ping endpoint.
+
+        Returns:
+            True if the API key is valid.
+
+        Raises:
+            AuthenticationError: If the API key is invalid.
+        """
+        self.get("/sdk/v1/ping/")
+        return True
 
     def close(self) -> None:
         """Close the underlying HTTP session."""

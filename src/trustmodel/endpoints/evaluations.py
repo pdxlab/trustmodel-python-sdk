@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ..models.evaluation import Evaluation
+from ..models.evaluation import Evaluation, EvaluationResult
 from ..utils.validation import validate_categories
 
 if TYPE_CHECKING:
@@ -30,6 +30,7 @@ class EvaluationsEndpoint:
         api_key: str | None = None,
         categories: list[str] | None = None,
         model_config_name: str | None = None,
+        trigger_source: str = "sdk",
         **kwargs: Any,
     ) -> Evaluation:
         """
@@ -83,6 +84,7 @@ class EvaluationsEndpoint:
         request_data: dict[str, Any] = {
             "model_identifier": model_identifier,
             "vendor_identifier": vendor_identifier,
+            "trigger_source": trigger_source,
         }
 
         if api_key:
@@ -102,6 +104,65 @@ class EvaluationsEndpoint:
         response = self._client.post("/sdk/v1/evaluate/", data=request_data)
         return Evaluation(**response)
 
+    def create_from_template(
+        self,
+        template_id: str | None = None,
+        template_name: str | None = None,
+        trigger_source: str = "sdk",
+        **kwargs: Any,
+    ) -> Evaluation:
+        """
+        Create an evaluation from a saved template.
+
+        Uses a previously saved evaluation run template to create a new evaluation.
+        The template contains all configuration (model, vendor, categories, etc.)
+        so no other parameters are required.
+
+        Args:
+            template_id: UUID of the evaluation run template to use. Use
+                ``client.config.get()`` or the web UI to discover available templates.
+            template_name: Optional new name to assign to the template. If provided,
+                the template's name is updated in the backend.
+            **kwargs: Additional parameters that override template values
+                (e.g., model_config_name).
+
+        Returns:
+            Created evaluation details (includes template_id in response)
+
+        Raises:
+            APIError: If template not found, not active, or other API errors
+            InsufficientCreditsError: If account has insufficient credits
+
+        Example:
+            >>> # Create evaluation from template
+            >>> evaluation = client.evaluations.create_from_template(
+            ...     template_id="550e8400-e29b-41d4-a716-446655440000"
+            ... )
+
+            >>> # Create from template and rename it
+            >>> evaluation = client.evaluations.create_from_template(
+            ...     template_id="550e8400-e29b-41d4-a716-446655440000",
+            ...     template_name="My GPT-4 Safety Config"
+            ... )
+        """
+        request_data: dict[str, Any] = {
+            "trigger_source": trigger_source,
+        }
+
+        if template_id:
+            request_data["template_id"] = template_id
+
+        if template_name:
+            request_data["template_name"] = template_name
+
+        # Add additional parameters (overrides)
+        for key, value in kwargs.items():
+            if value is not None:
+                request_data[key] = value
+
+        response = self._client.post("/sdk/v1/evaluate/", data=request_data)
+        return Evaluation(**response)
+
     def create_custom_endpoint(
         self,
         api_endpoint: str,
@@ -110,6 +171,7 @@ class EvaluationsEndpoint:
         vendor_identifier: str = "openai",
         model_name: str | None = None,
         model_config_name: str | None = None,
+        trigger_source: str = "sdk",
         **kwargs: Any,
     ) -> Evaluation:
         """
@@ -169,6 +231,7 @@ class EvaluationsEndpoint:
             "model_identifier": model_identifier,
             "vendor_identifier": vendor_identifier,
             "evaluation_type": "custom",  # Always custom for SDK
+            "trigger_source": trigger_source,
         }
 
         if model_name:
@@ -237,6 +300,26 @@ class EvaluationsEndpoint:
         """
         response = self._client.get(f"/sdk/v1/evaluations/{evaluation_id}/")
         return Evaluation(**response)
+
+    def get_result(self, evaluation_id: int) -> EvaluationResult:
+        """
+        Get evaluation result with scores and report.
+
+        Args:
+            evaluation_id: ID of the evaluation
+
+        Returns:
+            EvaluationResult with scores and base64-encoded HTML report
+
+        Example:
+            >>> result = client.evaluations.get_result(123)
+            >>> if result.status == "completed":
+            ...     print(f"Overall score: {result.overall_score}")
+            ...     for cs in result.category_scores:
+            ...         print(f"{cs['category']}: {cs['score']}")
+        """
+        response = self._client.get(f"/sdk/v1/evaluations/{evaluation_id}/result/")
+        return EvaluationResult(**response)
 
     def get_status(self, evaluation_id: int) -> dict:
         """
