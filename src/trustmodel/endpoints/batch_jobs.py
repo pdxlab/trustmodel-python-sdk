@@ -4,7 +4,7 @@ Batch jobs endpoint wrapper for the TrustModel SDK.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 from uuid import UUID
 
 from ..models.batch_job import BatchJob, BatchJobList, ModelSpecification
@@ -28,12 +28,12 @@ class BatchJobsEndpoint:
         self,
         batch_type: str,
         name: str,
-        models: list[dict[str, str] | ModelSpecification],
-        evaluation_config: dict[str, Any],
-        description: str | None = None,
-        categories: list[str] | None = None,
-        test_set_id: str | None = None,
-        api_key: str | None = None,
+        models: List[Union[Dict[str, str], ModelSpecification]],
+        evaluation_config: Dict[str, Any],
+        description: Optional[str] = None,
+        categories: Optional[List[str]] = None,
+        test_set_id: Optional[str] = None,
+        api_key: Optional[str] = None,
     ) -> BatchJob:
         """
         Create a new batch evaluation job.
@@ -82,7 +82,7 @@ class BatchJobsEndpoint:
             else:
                 models_data.append(model.model_dump())
 
-        request_data: dict[str, Any] = {
+        request_data: Dict[str, Any] = {
             "batch_type": batch_type,
             "name": name,
             "models": models_data,
@@ -106,8 +106,8 @@ class BatchJobsEndpoint:
 
     def list(
         self,
-        batch_type: str | None = None,
-        status: str | None = None,
+        batch_type: Optional[str] = None,
+        status: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
     ) -> BatchJobList:
@@ -145,7 +145,7 @@ class BatchJobsEndpoint:
             ...     if not page.results:
             ...         break
         """
-        params: dict[str, Any] = {
+        params: Dict[str, Any] = {
             "limit": limit,
             "offset": offset,
         }
@@ -159,7 +159,7 @@ class BatchJobsEndpoint:
         response = self._client.get("/sdk/v1/batch-jobs/", params=params)
         return BatchJobList(**response)
 
-    def get(self, batch_job_id: str | UUID) -> BatchJob:
+    def get(self, batch_job_id: Union[str, UUID]) -> BatchJob:
         """
         Get detailed status of a batch job.
 

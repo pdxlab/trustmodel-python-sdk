@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import Any, Dict, Optional
 from urllib.parse import urljoin
 
 import requests
@@ -62,11 +62,11 @@ class TrustModelClient:
     def __init__(
         self,
         api_key: str,
-        base_url: str | None = None,
+        base_url: Optional[str] = None,
         environment: str = "production",
         timeout: int = 60,
         max_retries: int = 3,
-        user_agent: str | None = None,
+        user_agent: Optional[str] = None,
     ) -> None:
         # Validate API key
         validate_api_key(api_key)
@@ -121,9 +121,9 @@ class TrustModelClient:
         self,
         method: str,
         endpoint: str,
-        data: dict[str, Any] | None = None,
-        params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        data: Optional[Dict[str, Any]] = None,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         Make an HTTP request to the TrustModel API.
 
@@ -160,7 +160,7 @@ class TrustModelClient:
 
         return self._handle_response(response)
 
-    def _handle_response(self, response: requests.Response) -> dict[str, Any]:
+    def _handle_response(self, response: requests.Response) -> Dict[str, Any]:
         """
         Handle the API response and raise appropriate exceptions for errors.
 
@@ -248,19 +248,19 @@ class TrustModelClient:
             error_code=error_code,
         )
 
-    def get(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a GET request."""
         return self._request("GET", endpoint, params=params)
 
-    def post(self, endpoint: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    def post(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a POST request."""
         return self._request("POST", endpoint, data=data)
 
-    def put(self, endpoint: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    def put(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a PUT request."""
         return self._request("PUT", endpoint, data=data)
 
-    def delete(self, endpoint: str) -> dict[str, Any]:
+    def delete(self, endpoint: str) -> Dict[str, Any]:
         """Make a DELETE request."""
         return self._request("DELETE", endpoint)
 

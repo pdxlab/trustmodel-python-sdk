@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import warnings
-from typing import Any, Callable
+from typing import Any, Callable, Dict, Optional, Tuple, Type
 
 import requests
 
@@ -29,7 +29,7 @@ def get_version() -> str:
         return "0.1.0"
 
 
-def get_user_agent(custom_agent: str | None = None) -> str:
+def get_user_agent(custom_agent: Optional[str] = None) -> str:
     """Get the User-Agent string for HTTP requests."""
     sdk_version = get_version()
     base_agent = f"trustmodel-python-sdk/{sdk_version}"
@@ -42,9 +42,9 @@ def get_user_agent(custom_agent: str | None = None) -> str:
 
 def deprecate(
     message: str,
-    version: str | None = None,
-    removal_version: str | None = None,
-    category: type[Warning] = DeprecationWarning,
+    version: Optional[str] = None,
+    removal_version: Optional[str] = None,
+    category: Type[Warning] = DeprecationWarning,
 ) -> None:
     """
     Issue a deprecation warning.
@@ -67,7 +67,7 @@ def deprecate(
 
 
 def deprecated(
-    message: str, version: str | None = None, removal_version: str | None = None
+    message: str, version: Optional[str] = None, removal_version: Optional[str] = None
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """
     Decorator to mark functions/methods as deprecated.
@@ -102,7 +102,7 @@ def deprecated(
     return decorator
 
 
-def parse_version(version_str: str) -> tuple[int, int, int]:
+def parse_version(version_str: str) -> Tuple[int, int, int]:
     """
     Parse a semantic version string into components.
 
@@ -153,7 +153,7 @@ def compare_versions(version1: str, version2: str) -> int:
         return 0
 
 
-def check_for_updates(timeout: float = 5.0) -> dict | None:
+def check_for_updates(timeout: float = 5.0) -> Optional[Dict]:
     """
     Check PyPI for newer versions of the SDK.
 
@@ -202,7 +202,9 @@ def check_for_updates(timeout: float = 5.0) -> dict | None:
         return None
 
 
-def check_compatibility(min_version: str | None = None, max_version: str | None = None) -> bool:
+def check_compatibility(
+    min_version: Optional[str] = None, max_version: Optional[str] = None
+) -> bool:
     """
     Check if current SDK version is within specified compatibility range.
 
@@ -231,7 +233,7 @@ def check_compatibility(min_version: str | None = None, max_version: str | None 
     return True
 
 
-def get_debug_info() -> dict:
+def get_debug_info() -> Dict:
     """
     Get debug information including version details.
 

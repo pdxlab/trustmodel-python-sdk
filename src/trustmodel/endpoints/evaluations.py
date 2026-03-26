@@ -4,7 +4,7 @@ Evaluations endpoint wrapper for the TrustModel SDK.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from ..models.evaluation import Evaluation, EvaluationResult
 from ..utils.validation import validate_categories
@@ -27,9 +27,9 @@ class EvaluationsEndpoint:
         self,
         model_identifier: str,
         vendor_identifier: str,
-        api_key: str | None = None,
-        categories: list[str] | None = None,
-        model_config_name: str | None = None,
+        api_key: Optional[str] = None,
+        categories: Optional[List[str]] = None,
+        model_config_name: Optional[str] = None,
         trigger_source: str = "sdk",
         **kwargs: Any,
     ) -> Evaluation:
@@ -81,7 +81,7 @@ class EvaluationsEndpoint:
         validate_categories(categories)
 
         # Build request data
-        request_data: dict[str, Any] = {
+        request_data: Dict[str, Any] = {
             "model_identifier": model_identifier,
             "vendor_identifier": vendor_identifier,
             "trigger_source": trigger_source,
@@ -106,8 +106,8 @@ class EvaluationsEndpoint:
 
     def create_from_template(
         self,
-        template_id: str | None = None,
-        template_name: str | None = None,
+        template_id: Optional[str] = None,
+        template_name: Optional[str] = None,
         trigger_source: str = "sdk",
         **kwargs: Any,
     ) -> Evaluation:
@@ -145,7 +145,7 @@ class EvaluationsEndpoint:
             ...     template_name="My GPT-4 Safety Config"
             ... )
         """
-        request_data: dict[str, Any] = {
+        request_data: Dict[str, Any] = {
             "trigger_source": trigger_source,
         }
 
@@ -169,8 +169,8 @@ class EvaluationsEndpoint:
         api_key: str,
         model_identifier: str,
         vendor_identifier: str = "openai",
-        model_name: str | None = None,
-        model_config_name: str | None = None,
+        model_name: Optional[str] = None,
+        model_config_name: Optional[str] = None,
         trigger_source: str = "sdk",
         **kwargs: Any,
     ) -> Evaluation:
@@ -225,12 +225,12 @@ class EvaluationsEndpoint:
             ...     vendor_identifier="azure_ai"
             ... )
         """
-        request_data: dict[str, Any] = {
+        request_data: Dict[str, Any] = {
             "api_endpoint": api_endpoint,
             "api_key": api_key,
             "model_identifier": model_identifier,
             "vendor_identifier": vendor_identifier,
-            "evaluation_type": "custom",  # Always custom for SDK
+            "evaluation_type": "custom",
             "trigger_source": trigger_source,
         }
 
@@ -248,7 +248,7 @@ class EvaluationsEndpoint:
         response = self._client.post("/sdk/v1/evaluate/", data=request_data)
         return Evaluation(**response)
 
-    def list(self, status: str | None = None) -> list[Evaluation]:
+    def list(self, status: Optional[str] = None) -> List[Evaluation]:
         """
         List all evaluations created with this API key.
 
@@ -321,7 +321,7 @@ class EvaluationsEndpoint:
         response = self._client.get(f"/sdk/v1/evaluations/{evaluation_id}/result/")
         return EvaluationResult(**response)
 
-    def get_status(self, evaluation_id: int) -> dict:
+    def get_status(self, evaluation_id: int) -> Dict:
         """
         Get quick status information for an evaluation.
 

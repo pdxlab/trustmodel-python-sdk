@@ -4,7 +4,7 @@ Pydantic v1/v2 compatibility layer for the TrustModel SDK.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict
 
 PYDANTIC_V2 = False
 try:
@@ -21,14 +21,14 @@ else:
     from pydantic import Field
     from pydantic import validator as _pydantic_validator
 
-    def ConfigDict(**kwargs: Any) -> dict[str, Any]:  # type: ignore[no-redef]
+    def ConfigDict(**kwargs: Any) -> Dict[str, Any]:  # type: ignore[no-redef]
         return kwargs
 
     class BaseModel(_PydanticV1BaseModel):  # type: ignore[no-redef]
         class Config:
             use_enum_values = True
 
-        def model_dump(self, **kwargs: Any) -> dict[str, Any]:
+        def model_dump(self, **kwargs: Any) -> Dict[str, Any]:
             return self.dict(**kwargs)
 
     def field_validator(*fields: str, mode: str = "after") -> Any:  # type: ignore[no-redef]
