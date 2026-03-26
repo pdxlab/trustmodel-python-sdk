@@ -2,9 +2,11 @@
 Version utilities for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 import json
 import warnings
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Optional, Tuple, Type
 
 import requests
 
@@ -42,7 +44,7 @@ def deprecate(
     message: str,
     version: Optional[str] = None,
     removal_version: Optional[str] = None,
-    category: type[Warning] = DeprecationWarning,
+    category: Type[Warning] = DeprecationWarning,
 ) -> None:
     """
     Issue a deprecation warning.
@@ -100,7 +102,7 @@ def deprecated(
     return decorator
 
 
-def parse_version(version_str: str) -> tuple[int, int, int]:
+def parse_version(version_str: str) -> Tuple[int, int, int]:
     """
     Parse a semantic version string into components.
 
@@ -151,7 +153,7 @@ def compare_versions(version1: str, version2: str) -> int:
         return 0
 
 
-def check_for_updates(timeout: float = 5.0) -> Optional[dict]:
+def check_for_updates(timeout: float = 5.0) -> Optional[Dict]:
     """
     Check PyPI for newer versions of the SDK.
 
@@ -231,7 +233,7 @@ def check_compatibility(
     return True
 
 
-def get_debug_info() -> dict:
+def get_debug_info() -> Dict:
     """
     Get debug information including version details.
 

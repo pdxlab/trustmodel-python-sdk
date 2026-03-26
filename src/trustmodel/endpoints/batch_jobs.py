@@ -2,7 +2,9 @@
 Batch jobs endpoint wrapper for the TrustModel SDK.
 """
 
-from typing import TYPE_CHECKING, Any, Optional, Union
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 from uuid import UUID
 
 from ..models.batch_job import BatchJob, BatchJobList, ModelSpecification
@@ -19,17 +21,17 @@ class BatchJobsEndpoint:
     comparing multiple models in parallel.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     def create(
         self,
         batch_type: str,
         name: str,
-        models: list[Union[dict[str, str], ModelSpecification]],
-        evaluation_config: dict[str, Any],
+        models: List[Union[Dict[str, str], ModelSpecification]],
+        evaluation_config: Dict[str, Any],
         description: Optional[str] = None,
-        categories: Optional[list[str]] = None,
+        categories: Optional[List[str]] = None,
         test_set_id: Optional[str] = None,
         api_key: Optional[str] = None,
     ) -> BatchJob:
@@ -80,7 +82,7 @@ class BatchJobsEndpoint:
             else:
                 models_data.append(model.model_dump())
 
-        request_data: dict[str, Any] = {
+        request_data: Dict[str, Any] = {
             "batch_type": batch_type,
             "name": name,
             "models": models_data,
@@ -143,7 +145,7 @@ class BatchJobsEndpoint:
             ...     if not page.results:
             ...         break
         """
-        params: dict[str, Any] = {
+        params: Dict[str, Any] = {
             "limit": limit,
             "offset": offset,
         }

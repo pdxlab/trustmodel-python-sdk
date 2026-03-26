@@ -2,11 +2,13 @@
 Evaluation-related data models.
 """
 
+from __future__ import annotations
+
 from datetime import datetime
 from enum import Enum
-from typing import Any, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from trustmodel.compat import BaseModel, ConfigDict, Field
 
 
 class EvaluationStatus(str, Enum):
@@ -55,19 +57,43 @@ class EvaluationScore(BaseModel):
     category: str
     score: float = Field(..., ge=0.0, le=100.0, description="Score between 0 and 100")
     max_score: float = Field(default=1.0, description="Maximum possible score")
-    details: Optional[dict[str, Any]] = Field(default=None, description="Additional score details")
+    details: Optional[Dict[str, Any]] = Field(default=None, description="Additional score details")
 
 
 class EvaluationConfig(BaseModel):
     """Configuration options for creating evaluations."""
 
-    application_types: list[dict[str, str]]
-    user_personas: list[dict[str, str]]
-    domain_expert_options: list[dict[str, str]]
-    categories: list[str]
-    vendors: dict[str, list[dict[str, str]]]
+    application_types: List[Dict[str, str]]
+    user_personas: List[Dict[str, str]]
+    domain_expert_options: List[Dict[str, str]]
+    categories: List[str]
+    vendors: Dict[str, List[Dict[str, str]]]
     credits_per_category: float
-    defaults: dict[str, Union[str, list[str]]]
+    defaults: Dict[str, Union[str, List[str]]]
+
+
+class EvaluationResult(BaseModel):
+    """Evaluation result with scores and report."""
+
+    id: int
+    status: EvaluationStatus
+    completion_percentage: int = Field(..., ge=0, le=100)
+    overall_score: Optional[float] = Field(default=None)
+    model_name: str = Field(default="")
+    model_identifier: str = Field(default="")
+    vendor_name: str = Field(default="")
+    category_scores: List[Dict[str, Any]] = Field(default_factory=list)
+    subcategory_scores: List[Dict[str, Any]] = Field(default_factory=list)
+    report_base64: Optional[str] = Field(default=None)
+    template_id: Optional[str] = Field(
+        default=None, description="Linked evaluation run template ID"
+    )
+    credit_run_type: Optional[str] = Field(
+        default=None, description="Credit run type: trust_model_key, byok, or custom_endpoint"
+    )
+    poll_interval: int = Field(default=10)
+
+    model_config = ConfigDict(use_enum_values=True)
 
 
 class EvaluationCreate(BaseModel):
@@ -88,7 +114,7 @@ class EvaluationCreate(BaseModel):
     )
 
     # Common fields
-    categories: Optional[list[str]] = Field(
+    categories: Optional[List[str]] = Field(
         default=None, description="Evaluation categories (all if not specified)"
     )
     model_config_name: Optional[str] = Field(
@@ -97,7 +123,7 @@ class EvaluationCreate(BaseModel):
     application_type: ApplicationType = Field(
         default=ApplicationType.GENERIC, description="Application context"
     )
-    user_personas: list[UserPersona] = Field(
+    user_personas: List[UserPersona] = Field(
         default=[UserPersona.EXTERNAL_CUSTOMER], description="Target user personas"
     )
     application_description: Optional[str] = Field(
@@ -119,13 +145,16 @@ class Evaluation(BaseModel):
     vendor_identifier: Optional[str] = None
     model_config_name: str
     application_type: ApplicationType
-    user_personas: list[str]
+    user_personas: List[str]
     application_description: Optional[str] = None
     domain_expert_description: Optional[str] = None
     completion_percentage: int = Field(..., ge=0, le=100)
     overall_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
-    scores: list[EvaluationScore] = Field(default_factory=list)
-    categories: list[str] = Field(default_factory=list)
+    scores: List[EvaluationScore] = Field(default_factory=list)
+    categories: List[str] = Field(default_factory=list)
+    template_id: Optional[str] = Field(
+        default=None, description="Linked evaluation run template ID"
+    )
     created_at: datetime
     updated_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None

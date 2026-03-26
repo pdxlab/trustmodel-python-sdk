@@ -2,9 +2,11 @@
 Credits-related data models.
 """
 
+from __future__ import annotations
+
 from typing import Union
 
-from pydantic import BaseModel, Field, field_validator
+from trustmodel.compat import BaseModel, Field, field_validator
 
 
 class Credits(BaseModel):

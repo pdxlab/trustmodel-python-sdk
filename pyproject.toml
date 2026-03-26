@@ -4,20 +4,22 @@ build-backend = "hatchling.build"
 
 [project]
 name = "trustmodel"
-version = "1.0.1"
+version = "1.1.0"
 authors = [
     {name = "TrustModel", email = "info@predixtions.com"},
 ]
 description = "Official Python SDK for TrustModel AI evaluation platform"
 readme = "README.md"
 license = {text = "Proprietary - TrustModel Python SDK License"}
-requires-python = ">=3.9"
+requires-python = ">=3.7"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: Other/Proprietary License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.7",
+    "Programming Language :: Python :: 3.8",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -28,23 +30,31 @@ classifiers = [
 keywords = ["ai", "evaluation", "trustmodel", "sdk", "api"]
 dependencies = [
     "requests>=2.25.0,<3.0.0",
-    "pydantic>=2.0.0,<3.0.0",
+    "pydantic>=2.0.0,<3.0.0; python_version>='3.8'",
+    "pydantic>=1.10.0,<2.0.0; python_version<'3.8'",
     "typing-extensions>=4.0.0",
     "python-dateutil>=2.8.0",
+    "eval-type-backport>=0.2.0; python_version<'3.10'",
+    "importlib-metadata>=4.0.0; python_version<'3.8'",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.0.0",
-    "pytest-cov>=4.0.0",
-    "black>=23.0.0",
-    "isort>=5.12.0",
-    "mypy>=1.5.0",
-    "ruff>=0.1.0",
+    "pytest>=7.0.0,<8.0.0; python_version<'3.8'",
+    "pytest>=7.0.0; python_version>='3.8'",
+    "pytest-cov>=4.0.0,<5.0.0; python_version<'3.8'",
+    "pytest-cov>=4.0.0; python_version>='3.8'",
+    "black>=22.0.0,<23.0.0; python_version<'3.8'",
+    "black>=23.0.0; python_version>='3.8'",
+    "isort>=5.11.0,<5.12.0; python_version<'3.8'",
+    "isort>=5.12.0; python_version>='3.8'",
+    "mypy>=1.0.0,<1.5.0; python_version<'3.8'",
+    "mypy>=1.5.0; python_version>='3.8'",
+    "ruff>=0.0.277,<0.1.0; python_version<'3.8'",
+    "ruff>=0.1.0; python_version>='3.8'",
     "types-requests>=2.25.0",
     "bump2version>=1.0.1",
     "importlib-metadata>=4.0.0; python_version<'3.8'",
-    "types-importlib-metadata>=4.0.0; python_version<'3.8'",
 ]
 docs = [
     "sphinx>=7.0.0",
@@ -67,7 +77,7 @@ packages = ["src/trustmodel"]
 
 [tool.black]
 line-length = 100
-target-version = ['py39']
+target-version = ['py37']
 include = '\.pyi?$'
 extend-exclude = '''
 /(
@@ -108,7 +118,7 @@ module = "tests.*"
 disallow_untyped_defs = false
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py37"
 line-length = 100
 
 [tool.ruff.lint]
@@ -122,8 +132,11 @@ select = [
     "UP", # pyupgrade
 ]
 ignore = [
-    "E501", # line too long, handled by black
-    "B008", # do not perform function calls in argument defaults
+    "E501",  # line too long, handled by black
+    "B008",  # do not perform function calls in argument defaults
+    "UP006", # use dict instead of Dict (need Dict for Python 3.7)
+    "UP007", # use X | Y instead of Union (need Union for Python 3.7)
+    "UP045", # use X | None instead of Optional (need Optional for Python 3.7)
 ]
 
 [tool.pytest.ini_options]

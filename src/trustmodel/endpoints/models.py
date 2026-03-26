@@ -2,7 +2,9 @@
 Models endpoint wrapper for the TrustModel SDK.
 """
 
-from typing import TYPE_CHECKING
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, List, Tuple
 
 from ..models.models import APIKeySource, Model
 
@@ -18,10 +20,10 @@ class ModelsEndpoint:
     for evaluation.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
-    def list(self) -> tuple[list[Model], APIKeySource]:
+    def list(self) -> Tuple[List[Model], APIKeySource]:
         """
         Get a list of all available models for evaluation.
 

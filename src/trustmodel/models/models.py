@@ -2,9 +2,11 @@
 Model-related data models.
 """
 
-from typing import Optional, Union
+from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from typing import List, Optional, Union
+
+from trustmodel.compat import BaseModel, Field, field_validator
 
 
 class APIKeySource(BaseModel):
@@ -13,7 +15,7 @@ class APIKeySource(BaseModel):
     trust_model_key_available: bool = Field(
         ..., description="Whether TrustModel platform key is available"
     )
-    byok_vendors: list[str] = Field(default_factory=list, description="Vendors where user has BYOK")
+    byok_vendors: List[str] = Field(default_factory=list, description="Vendors where user has BYOK")
     total_byok_vendors: Optional[int] = Field(
         default=None, description="Total number of BYOK vendors"
     )

@@ -60,4 +60,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - mypy>=1.5.0
 - ruff>=## [Unreleased]
 - types-requests>=2.25.0
-- bump2version>=1.0.1
+- bump2version>=## [Unreleased]

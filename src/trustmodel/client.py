@@ -2,9 +2,11 @@
 Main client class for the TrustModel SDK.
 """
 
+from __future__ import annotations
+
 import json
 import logging
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from urllib.parse import urljoin
 
 import requests
@@ -29,6 +31,12 @@ from .utils.version import get_user_agent, get_version
 
 logger = logging.getLogger(__name__)
 
+ENVIRONMENT_URLS = {
+    "local": "http://localhost:8000",
+    "qa": "https://api-trustmodel.pdxqa.com",
+    "production": "https://api.trustmodel.ai",
+}
+
 
 class TrustModelClient:
     """
@@ -39,24 +47,23 @@ class TrustModelClient:
 
     Args:
         api_key: Your TrustModel API key (starts with 'tm-')
-        base_url: Base URL for the TrustModel API (default: production URL)
+        base_url: Base URL for the TrustModel API. Takes precedence over ``environment``.
+        environment: Environment name ('local', 'qa', 'production'). Ignored if ``base_url`` is provided.
+            Defaults to 'production'.
         timeout: Request timeout in seconds (default: 60)
         max_retries: Maximum number of retry attempts (default: 3)
 
     Example:
         >>> import trustmodel
         >>> client = trustmodel.TrustModelClient(api_key="tm-your_key_here")
-        >>> models = client.models.list()
-        >>> evaluation = client.evaluations.create(
-        ...     model_identifier="gpt-4",
-        ...     vendor_identifier="openai"
-        ... )
+        >>> client = trustmodel.TrustModelClient(api_key="tm-your_key_here", environment="qa")
     """
 
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.trustmodel.ai",
+        base_url: Optional[str] = None,
+        environment: str = "production",
         timeout: int = 60,
         max_retries: int = 3,
         user_agent: Optional[str] = None,
@@ -65,7 +72,17 @@ class TrustModelClient:
         validate_api_key(api_key)
 
         self._api_key = api_key
-        self._base_url = base_url.rstrip("/")
+
+        # Resolve base URL: explicit base_url takes precedence over environment
+        if base_url:
+            self._base_url = base_url.rstrip("/")
+        else:
+            if environment not in ENVIRONMENT_URLS:
+                raise ValueError(
+                    f"Invalid environment '{environment}'. "
+                    f"Must be one of: {', '.join(ENVIRONMENT_URLS)}"
+                )
+            self._base_url = ENVIRONMENT_URLS[environment]
         self._timeout = timeout
 
         # Set up session with retries
@@ -104,9 +121,9 @@ class TrustModelClient:
         self,
         method: str,
         endpoint: str,
-        data: Optional[dict[str, Any]] = None,
-        params: Optional[dict[str, Any]] = None,
-    ) -> dict[str, Any]:
+        data: Optional[Dict[str, Any]] = None,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         Make an HTTP request to the TrustModel API.
 
@@ -143,7 +160,7 @@ class TrustModelClient:
 
         return self._handle_response(response)
 
-    def _handle_response(self, response: requests.Response) -> dict[str, Any]:
+    def _handle_response(self, response: requests.Response) -> Dict[str, Any]:
         """
         Handle the API response and raise appropriate exceptions for errors.
 
@@ -231,28 +248,41 @@ class TrustModelClient:
             error_code=error_code,
         )
 
-    def get(self, endpoint: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a GET request."""
         return self._request("GET", endpoint, params=params)
 
-    def post(self, endpoint: str, data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def post(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a POST request."""
         return self._request("POST", endpoint, data=data)
 
-    def put(self, endpoint: str, data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def put(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a PUT request."""
         return self._request("PUT", endpoint, data=data)
 
-    def delete(self, endpoint: str) -> dict[str, Any]:
+    def delete(self, endpoint: str) -> Dict[str, Any]:
         """Make a DELETE request."""
         return self._request("DELETE", endpoint)
+
+    def ping(self) -> bool:
+        """
+        Validate the API key by calling the ping endpoint.
+
+        Returns:
+            True if the API key is valid.
+
+        Raises:
+            AuthenticationError: If the API key is invalid.
+        """
+        self.get("/sdk/v1/ping/")
+        return True
 
     def close(self) -> None:
         """Close the underlying HTTP session."""
         if self._session:
             self._session.close()
 
-    def __enter__(self) -> "TrustModelClient":
+    def __enter__(self) -> TrustModelClient:
         """Support for context manager."""
         return self
 

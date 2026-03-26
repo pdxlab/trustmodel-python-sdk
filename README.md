@@ -356,6 +356,25 @@ evaluation = client.evaluations.create_custom_endpoint(
 )
 ```
 
+#### Re-run from Template
+
+Re-run a previous evaluation configuration using its template ID:
+
+```python
+# Re-run using a saved template
+evaluation = client.evaluations.create_from_template(
+    template_id="550e8400-e29b-41d4-a716-446655440000"
+)
+
+# Optionally update the template name
+evaluation = client.evaluations.create_from_template(
+    template_id="550e8400-e29b-41d4-a716-446655440000",
+    template_name="My Updated Config Name"
+)
+```
+
+The template contains all saved configuration (model, vendor, categories, etc.) so no other parameters are required. Template IDs are returned in evaluation results via the `template_id` field.
+
 #### Managing Evaluations
 
 ```python
@@ -913,10 +932,9 @@ with trustmodel.TrustModelClient(api_key="tm-your-key") as client:
 ### Custom Configuration
 
 ```python
-# Custom base URL and timeouts
+# Custom timeouts and retries
 client = trustmodel.TrustModelClient(
     api_key="tm-your-key",
-    base_url="https://api-staging.trustmodel.ai",  # Use staging environment
     timeout=120,  # 2 minute timeout
     max_retries=5  # More aggressive retrying
 )
