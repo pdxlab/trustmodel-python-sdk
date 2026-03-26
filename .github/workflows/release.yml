@@ -13,7 +13,7 @@ jobs:
   # Step 1: Lint and type check (single Python version for consistency)
   lint:
     name: Lint and Type Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
   # Step 2: Test functionality across Python versions
   test:
     name: Test on Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
