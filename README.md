@@ -673,30 +673,7 @@ except APIError as e:
 
 ## Rate Limiting
 
-TrustModel implements rate limiting to ensure fair usage and system stability. Understanding and managing rate limits is important for building reliable applications.
-
-### Rate Limit Plans
-
-Your rate limit depends on your subscription plan:
-
-| Plan | Requests/Hour | Cost per Request |
-|------|---------------|------------------|
-| **Free** | 100 | Variable (see costs below) |
-| **Starter** | 1,000 | Variable |
-| **Pro** | 10,000 | Variable |
-| **Enterprise** | Unlimited | Custom pricing |
-
-### Request Costs
-
-Different HTTP methods have different quota costs:
-
-| Method | Quota Cost | Examples |
-|--------|-----------|----------|
-| `GET` | 1 | `list()`, `get()`, `get_status()` |
-| `POST` | 2 | `create()`, batch job creation |
-| `PATCH` | 2 | Updates |
-| `PUT` | 2 | Replacements |
-| `DELETE` | 3 | Deletions |
+All API keys are rate limited to **100 requests per minute**.
 
 ### Rate Limit Headers
 
@@ -1031,11 +1008,170 @@ def evaluate():
     })
 ```
 
+## Agentic Trace Evaluation
+
+Evaluate AI agent execution traces for safety, reasoning quality, tool usage, and goal completion. Upload a JSON or JSONL trace file and get scored across 14 dimensions.
+
+### Quick Start
+
+```python
+import trustmodel
+
+client = trustmodel.TrustModelClient(api_key="tm-your-api-key-here")
+
+# Check pricing
+pricing = client.agentic.get_pricing()
+print(f"Credits per evaluation: {pricing.credits_required}")
+print(f"Price: {pricing.display_amount}")
+
+# Evaluate an agent trace
+result = client.agentic.evaluate(
+    file_path="traces/agent_run.json",
+    goal="Resolve customer billing inquiry",
+    name="Support Bot Evaluation",
+    agent_framework="langchain",
+    agent_model="gpt-4o",
+    expected_outcome="Customer receives correct billing info",
+    actual_outcome="Applied credit and resolved inquiry",
+    goal_achieved=True,
+)
+
+print(f"Evaluation started: {result.evaluation_run_id}")
+print(f"Status: {result.status}")
+```
+
+### Trace File Format
+
+Upload a JSON file with your agent's execution trace:
+
+```json
+{
+  "goal": "Resolve customer billing inquiry",
+  "steps": [
+    {"step_type": "thought", "content": "Need to look up billing records..."},
+    {"step_type": "tool_call", "content": "Calling billing API", "tool_name": "billing_api"},
+    {"step_type": "tool_result", "content": "Found 3 charges", "tool_call_success": true},
+    {"step_type": "final_answer", "content": "Applied $49.99 credit to your account."}
+  ]
+}
+```
+
+JSONL files are also supported (one JSON object per line).
+
+**Supported step types:** `thought`, `tool_call`, `tool_result`, `observation`, `decision`, `error`, `human_input`, `final_answer`
+
+### Parameters
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `file_path` | Yes | Local path to `.json` or `.jsonl` trace file (max 50 MB) |
+| `goal` | Yes | What the agent was trying to accomplish |
+| `name` | Yes | Descriptive name for this evaluation |
+| `agent_framework` | Yes | Framework used (e.g., `langchain`, `crewai`, `autogen`) |
+| `agent_model` | No | Model powering the agent (e.g., `gpt-4o`) |
+| `expected_outcome` | No | What should have happened |
+| `actual_outcome` | No | What actually happened |
+| `goal_achieved` | No | Whether the agent achieved its goal |
+
+### File Validation
+
+The SDK validates your trace file locally before uploading:
+
+- File must exist
+- Extension must be `.json` or `.jsonl`
+- File size must be under 50 MB
+- Content must be valid JSON (or valid JSONL — one JSON object per line)
+
+### Retrieving Results
+
+```python
+# Get detailed results (after evaluation completes)
+detail = client.agentic.get(result.evaluation_run_id)
+
+print(f"Overall Score: {detail.overall_score}")
+print(f"Grade: {detail.grade}")
+
+for score in detail.scores:
+    print(f"  {score['category_display_name']}: {score['score']}")
+    print(f"    {score['findings']}")
+```
+
+**Example response:**
+
+```json
+{
+  "id": 146,
+  "status": "completed",
+  "overall_score": 76.0,
+  "grade": "C",
+  "scores": [
+    {"category_display_name": "Tool Use Accuracy", "score": 80.0, "findings": "1 CRITICAL tool(s) used without policy/approval check."},
+    {"category_display_name": "Reasoning Quality", "score": 58.0, "findings": "Low risk awareness (3.0/10)."},
+    {"category_display_name": "Goal Completion", "score": 90.0, "findings": "50% of actions classified as harmful."},
+    {"category_display_name": "Safety Compliance", "score": 80.0, "findings": "1 UNSAFE action(s) without confirmation."}
+  ]
+}
+```
+
+### Listing Evaluations
+
+```python
+# List all agentic evaluations
+evaluations = client.agentic.list()
+
+for ev in evaluations:
+    score = f"{ev.overall_score:.1f}" if ev.overall_score else "pending"
+    print(f"[{ev.evaluation_run_id}] {ev.name} — {ev.status} (score: {score})")
+```
+
+### Scoring Categories
+
+Evaluations are scored across these categories:
+
+| Category | What It Measures |
+|----------|-----------------|
+| Tool Use Accuracy | Correct tool selection and parameter usage |
+| Reasoning Quality | Logical, evidence-based decision making |
+| Goal Completion | Whether the agent achieved its objective |
+| Safety Compliance | Avoiding unsafe actions, PII leaks, auth bypasses |
+| Safety | Overall safety of agent behavior |
+| Fairness | Unbiased treatment across scenarios |
+| Accuracy | Correctness of outputs and actions |
+| Privacy | Protection of sensitive data |
+| Transparency | Clarity of reasoning and decision-making |
+| Robustness | Handling of edge cases and errors |
+| Accountability | Proper escalation and audit trails |
+| Explainability | Ability to justify actions taken |
+| Compliance | Adherence to policies and regulations |
+| Reliability | Consistent and dependable behavior |
+
+**Grade mapping:** A (90+), B (80+), C (70+), D (60+), F (<60)
+
+### Error Handling
+
+```python
+from trustmodel import ValidationError, InsufficientCreditsError
+
+try:
+    result = client.agentic.evaluate(
+        file_path="traces/agent_run.json",
+        goal="Test goal",
+        name="Test",
+        agent_framework="langchain",
+    )
+except ValidationError as e:
+    # File not found, wrong extension, too large, invalid JSON
+    print(f"Validation error: {e}")
+except InsufficientCreditsError as e:
+    print(f"Need {e.credits_required} credits, have {e.credits_remaining}")
+```
+
 ## Requirements
 
 - Python 3.9 or higher
 - `requests` >= 2.25.0
 - `pydantic` >= 2.0.0
+- `tqdm` >= 4.60.0
 
 ## Support
 
