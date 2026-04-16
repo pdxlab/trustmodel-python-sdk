@@ -13,6 +13,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from .endpoints.agentic import AgenticEndpoint
 from .endpoints.batch_jobs import BatchJobsEndpoint
 from .endpoints.config import ConfigEndpoint
 from .endpoints.credits import CreditsEndpoint
@@ -116,6 +117,7 @@ class TrustModelClient:
         self.credits = CreditsEndpoint(self)
         self.config = ConfigEndpoint(self)
         self.batch_jobs = BatchJobsEndpoint(self)
+        self.agentic = AgenticEndpoint(self)
 
     def _request(
         self,

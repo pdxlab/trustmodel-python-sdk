@@ -2,6 +2,12 @@
 Data models and types for the TrustModel SDK.
 """
 
+from .agentic import (
+    AgenticEvaluation,
+    AgenticEvaluationDetail,
+    AgenticEvaluationListItem,
+    AgenticPricing,
+)
 from .batch_job import (
     BatchJob,
     BatchJobCreate,
@@ -25,6 +31,10 @@ from .evaluation import (
 from .models import APIKeySource, Model
 
 __all__ = [
+    "AgenticEvaluation",
+    "AgenticEvaluationDetail",
+    "AgenticEvaluationListItem",
+    "AgenticPricing",
     "Evaluation",
     "EvaluationCreate",
     "EvaluationStatus",
