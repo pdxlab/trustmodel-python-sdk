@@ -35,9 +35,7 @@ class AgenticEvaluationListItem(BaseModel):
     overall_score: Optional[float] = Field(
         default=None, description="Overall evaluation score (0-100)"
     )
-    completion_percentage: int = Field(
-        default=0, ge=0, le=100, description="Completion percentage"
-    )
+    completion_percentage: int = Field(default=0, ge=0, le=100, description="Completion percentage")
     name: str = Field(..., description="Evaluation name")
     goal: str = Field(..., description="Agent goal that was evaluated")
     agent_framework: str = Field(..., description="Agent framework used")
@@ -55,9 +53,7 @@ class AgenticEvaluationDetail(BaseModel):
     overall_score: Optional[float] = Field(
         default=None, description="Overall evaluation score (0-100)"
     )
-    completion_percentage: int = Field(
-        default=0, ge=0, le=100, description="Completion percentage"
-    )
+    completion_percentage: int = Field(default=0, ge=0, le=100, description="Completion percentage")
     grade: Optional[str] = Field(default=None, description="Letter grade (A, B, C, etc.)")
     created_at: str = Field(..., description="ISO 8601 creation timestamp")
     updated_at: str = Field(..., description="ISO 8601 last update timestamp")

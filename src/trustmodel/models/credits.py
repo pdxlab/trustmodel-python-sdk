@@ -19,7 +19,9 @@ class Credits(BaseModel):
     credits_remaining: int = Field(..., description="Remaining credits (per-key cap)")
     status: str = Field(..., description="API key status")
     addon_credits_remaining: float = Field(default=0, description="Addon credits remaining")
-    total_credits_available: float = Field(default=0, description="Total credits available (plan + addon)")
+    total_credits_available: float = Field(
+        default=0, description="Total credits available (plan + addon)"
+    )
     is_developer_plan: bool = Field(default=False, description="Whether user is on developer plan")
 
     @field_validator("credit_limit", "credits_used", "credits_remaining", mode="before")

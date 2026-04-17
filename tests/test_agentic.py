@@ -293,9 +293,7 @@ class TestAgenticEndpoint:
         """Test the full evaluate flow with all API calls mocked."""
         with patch.object(client, "get") as mock_get, patch.object(
             client, "post"
-        ) as mock_post, patch(
-            "trustmodel.endpoints.agentic.requests.put"
-        ) as mock_put, patch(
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
             "trustmodel.endpoints.agentic.tqdm"
         ) as mock_tqdm:
             # Mock GET calls: pricing, then credits
@@ -374,9 +372,7 @@ class TestAgenticEndpoint:
         """Test evaluate with only required parameters."""
         with patch.object(client, "get") as mock_get, patch.object(
             client, "post"
-        ) as mock_post, patch(
-            "trustmodel.endpoints.agentic.requests.put"
-        ) as mock_put, patch(
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
             "trustmodel.endpoints.agentic.tqdm"
         ) as mock_tqdm:
             mock_get.side_effect = [mock_pricing_response, mock_credits_response]
@@ -420,9 +416,7 @@ class TestAgenticEndpoint:
 
         with patch.object(client, "get") as mock_get, patch.object(
             client, "post"
-        ) as mock_post, patch(
-            "trustmodel.endpoints.agentic.requests.put"
-        ) as mock_put, patch(
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
             "trustmodel.endpoints.agentic.tqdm"
         ) as mock_tqdm:
             mock_get.side_effect = [mock_pricing_response, mock_credits_response]
@@ -453,9 +447,7 @@ class TestAgenticEndpoint:
 
     def test_list_evaluations(self, client, mock_evaluation_list_response):
         """Test listing agentic evaluations."""
-        with patch.object(
-            client, "get", return_value=mock_evaluation_list_response
-        ) as mock_get:
+        with patch.object(client, "get", return_value=mock_evaluation_list_response) as mock_get:
             evaluations = client.agentic.list()
 
             mock_get.assert_called_once_with("/sdk/v1/agentic/evaluations/")
@@ -480,9 +472,7 @@ class TestAgenticEndpoint:
 
     def test_get_evaluation_detail(self, client, mock_evaluation_detail_response):
         """Test getting detailed evaluation results."""
-        with patch.object(
-            client, "get", return_value=mock_evaluation_detail_response
-        ) as mock_get:
+        with patch.object(client, "get", return_value=mock_evaluation_detail_response) as mock_get:
             detail = client.agentic.get(1)
 
             mock_get.assert_called_once_with("/sdk/v1/agentic/evaluations/1/")
