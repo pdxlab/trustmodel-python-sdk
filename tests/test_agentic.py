@@ -3,9 +3,7 @@ Tests for the agentic trace evaluation endpoint.
 """
 
 import json
-import os
-import tempfile
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -471,7 +469,7 @@ class TestAgenticEndpoint:
 
     def test_list_evaluations_empty(self, client):
         """Test listing when no evaluations exist."""
-        with patch.object(client, "get", return_value={"results": []}) as mock_get:
+        with patch.object(client, "get", return_value={"results": []}):
             evaluations = client.agentic.list()
 
             assert evaluations == []

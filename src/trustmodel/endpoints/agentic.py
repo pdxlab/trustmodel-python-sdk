@@ -274,7 +274,7 @@ class AgenticEndpoint:
     def _validate_file_content(file_path: str, ext: str) -> None:
         """Validate that the file contains well-formed JSON or JSONL."""
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
+            with open(file_path, encoding="utf-8") as f:
                 if ext == ".json":
                     try:
                         json.load(f)
@@ -287,10 +287,10 @@ class AgenticEndpoint:
                             continue
                         try:
                             json.loads(line)
-                        except json.JSONDecodeError:
+                        except json.JSONDecodeError as e:
                             raise ValidationError(
                                 f"File is not valid JSONL (line {line_num} is not valid JSON)"
-                            )
+                            ) from e
         except UnicodeDecodeError as e:
             raise ValidationError(f"File is not valid UTF-8 text: {e}") from e
 
