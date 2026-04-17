@@ -39,12 +39,12 @@ CONTENT_TYPES = {
 class _TqdmFileWrapper:
     """Wraps a file object to update a tqdm progress bar on each read."""
 
-    def __init__(self, file_obj: Any, progress_bar: tqdm) -> None:  # type: ignore[type-arg]
+    def __init__(self, file_obj: Any, progress_bar: tqdm[Any]) -> None:
         self._file = file_obj
         self._progress = progress_bar
 
     def read(self, size: int = -1) -> bytes:
-        chunk = self._file.read(size)
+        chunk: bytes = self._file.read(size)
         if chunk:
             self._progress.update(len(chunk))
         return chunk
@@ -52,7 +52,7 @@ class _TqdmFileWrapper:
     def __len__(self) -> int:
         current = self._file.tell()
         self._file.seek(0, 2)
-        length = self._file.tell()
+        length: int = self._file.tell()
         self._file.seek(current)
         return length
 
@@ -242,7 +242,7 @@ class AgenticEndpoint:
             else:
                 eval_data = response.get("evaluations", [])
         else:
-            eval_data = response  # type: ignore[assignment]
+            eval_data = response  # type: ignore[unreachable]
 
         return [AgenticEvaluationListItem(**item) for item in eval_data]
 
