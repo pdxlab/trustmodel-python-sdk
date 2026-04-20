@@ -19,12 +19,6 @@ from .batch_job import (
     ModelRunStatus,
 )
 from .credits import Credits
-from .galileo import (
-    GalileoConnection,
-    GalileoEvaluation,
-    GalileoKeyValidation,
-    GalileoProject,
-)
 from .evaluation import (
     ApplicationType,
     Evaluation,
@@ -33,6 +27,12 @@ from .evaluation import (
     EvaluationScore,
     EvaluationStatus,
     UserPersona,
+)
+from .galileo import (
+    GalileoConnection,
+    GalileoEvaluation,
+    GalileoKeyValidation,
+    GalileoProject,
 )
 from .models import APIKeySource, Model
 
