@@ -19,6 +19,12 @@ from .batch_job import (
     ModelRunStatus,
 )
 from .credits import Credits
+from .galileo import (
+    GalileoConnection,
+    GalileoEvaluation,
+    GalileoKeyValidation,
+    GalileoProject,
+)
 from .evaluation import (
     ApplicationType,
     Evaluation,
@@ -45,6 +51,10 @@ __all__ = [
     "Model",
     "APIKeySource",
     "Credits",
+    "GalileoConnection",
+    "GalileoEvaluation",
+    "GalileoKeyValidation",
+    "GalileoProject",
     "BatchJob",
     "BatchJobCreate",
     "BatchJobList",

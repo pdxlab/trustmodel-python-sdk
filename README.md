@@ -1166,6 +1166,61 @@ except InsufficientCreditsError as e:
     print(f"Need {e.credits_required} credits, have {e.credits_remaining}")
 ```
 
+## Galileo Integration
+
+Evaluate agent traces from [Galileo](https://www.galileo.ai). The SDK calls TrustModel's backend APIs, which handle all trace pulling, transformation, and evaluation server-side.
+
+### Quick Start
+
+```python
+import trustmodel
+
+client = trustmodel.TrustModelClient(api_key="tm-your-api-key-here")
+
+# List available Galileo projects
+projects = client.galileo.list_projects(galileo_api_key="your-galileo-key")
+for p in projects:
+    print(f"  {p.name} ({p.id})")
+
+# Run evaluation — traces are pulled and evaluated server-side
+result = client.galileo.evaluate(
+    galileo_api_key="your-galileo-key",
+    project_name="Simple Chatbot",
+    goal="Answer user questions accurately",
+    name="Galileo Trace Eval",
+)
+
+print(f"Evaluation started: {result.evaluation_run_id}")
+print(f"Status: {result.status}")
+```
+
+### Parameters
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `galileo_api_key` | Yes | Your Galileo API key |
+| `project_name` | Yes | Galileo project name |
+| `goal` | Yes | What the agent was trying to accomplish |
+| `name` | Yes | Descriptive name for this evaluation |
+| `log_stream_name` | No | Log stream name (defaults to first available) |
+| `agent_framework` | No | Framework identifier (default: `"galileo"`) |
+| `agent_model` | No | Model powering the agent |
+
+### Retrieving Results
+
+Galileo evaluations use the same scoring as agentic trace evaluations:
+
+```python
+# Get results (after evaluation completes via webhook notification)
+detail = client.agentic.get(result.evaluation_run_id)
+
+print(f"Overall Score: {detail.overall_score}")
+print(f"Grade: {detail.grade}")
+
+for score in detail.scores:
+    print(f"  {score['category_display_name']}: {score['score']}")
+```
+
 ## Requirements
 
 - Python 3.9 or higher
