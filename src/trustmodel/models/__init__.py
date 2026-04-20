@@ -28,6 +28,12 @@ from .evaluation import (
     EvaluationStatus,
     UserPersona,
 )
+from .galileo import (
+    GalileoConnection,
+    GalileoEvaluation,
+    GalileoKeyValidation,
+    GalileoProject,
+)
 from .models import APIKeySource, Model
 
 __all__ = [
@@ -45,6 +51,10 @@ __all__ = [
     "Model",
     "APIKeySource",
     "Credits",
+    "GalileoConnection",
+    "GalileoEvaluation",
+    "GalileoKeyValidation",
+    "GalileoProject",
     "BatchJob",
     "BatchJobCreate",
     "BatchJobList",

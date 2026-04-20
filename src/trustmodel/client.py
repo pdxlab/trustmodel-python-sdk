@@ -18,6 +18,7 @@ from .endpoints.batch_jobs import BatchJobsEndpoint
 from .endpoints.config import ConfigEndpoint
 from .endpoints.credits import CreditsEndpoint
 from .endpoints.evaluations import EvaluationsEndpoint
+from .endpoints.galileo import GalileoEndpoint
 from .endpoints.models import ModelsEndpoint
 from .exceptions import (
     APIError,
@@ -118,6 +119,7 @@ class TrustModelClient:
         self.config = ConfigEndpoint(self)
         self.batch_jobs = BatchJobsEndpoint(self)
         self.agentic = AgenticEndpoint(self)
+        self.galileo = GalileoEndpoint(self)
 
     def _request(
         self,
