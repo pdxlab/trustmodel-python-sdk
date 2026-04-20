@@ -3,7 +3,7 @@
 All notable changes to the TrustModel Python SDK will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
 ## [Unreleased]
 
@@ -48,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Dependencies
 - requests>=2.25.0,<3.0.0
-- pydantic>=2.0.0,<3.0.0
+- pydantic>=## [Unreleased],<3.0.0
 - typing-extensions>=4.0.0
 - python-dateutil>=2.8.0
 
