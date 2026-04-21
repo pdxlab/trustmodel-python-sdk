@@ -18,6 +18,7 @@ class EvaluationStatus(str, Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    PAYMENT_PENDING = "payment_pending"
 
 
 class ApplicationType(str, Enum):
@@ -30,6 +31,8 @@ class ApplicationType(str, Enum):
     CLASSIFICATION = "classification"
     CODE_GENERATION = "code_generation"
     TRANSLATION = "translation"
+    EVALUATION_WIZARD = "evaluation_wizard"
+    AUTOMATION_AGENT = "automation-agent"
 
 
 class UserPersona(str, Enum):
@@ -143,9 +146,9 @@ class Evaluation(BaseModel):
     status: EvaluationStatus
     model_identifier: str
     vendor_identifier: Optional[str] = None
-    model_config_name: str
-    application_type: ApplicationType
-    user_personas: List[str]
+    model_config_name: Optional[str] = None
+    application_type: Optional[ApplicationType] = None
+    user_personas: Optional[List[str]] = None
     application_description: Optional[str] = None
     domain_expert_description: Optional[str] = None
     completion_percentage: int = Field(..., ge=0, le=100)
