@@ -1,0 +1,231 @@
+"""
+auto_init() — 2-line setup for automatic AI agent trace capture.
+
+Usage:
+    from trustmodel.telemetry import auto_init
+    auto_init(api_key="tm-...", agent_id="my-weather-agent")
+
+    # All subsequent OpenAI/Anthropic/LangChain calls are now traced.
+"""
+
+from __future__ import annotations
+
+import atexit
+import logging
+import uuid as _uuid
+from typing import List, Optional
+
+logger = logging.getLogger(__name__)
+
+_initialized = False
+_tracer_provider = None
+
+ENVIRONMENT_URLS = {
+    "local": "http://localhost:8000",
+    "qa": "https://api-trustmodel.pdxqa.com",
+    "production": "https://api.trustmodel.ai",
+}
+
+
+def auto_init(
+    api_key: str,
+    *,
+    agent_id: str,
+    service_name: str = "default",
+    environment: str = "production",
+    base_url: Optional[str] = None,
+) -> List[str]:
+    """
+    Initialize automatic OTel trace capture and export to TrustModel.
+
+    Safe to call from any Python app — wraps everything in try/except
+    so it never crashes the customer's application.
+
+    Args:
+        api_key: TrustModel API key (tm-...).
+        agent_id: Unique identifier for this agent. All traces are grouped
+                  and evaluated per agent_id.
+        service_name: Logical service name for this application.
+        environment: One of 'local', 'qa', 'production'.
+        base_url: Explicit base URL (overrides environment).
+
+    Returns:
+        List of instrumentor names that were successfully installed.
+    """
+    global _initialized, _tracer_provider
+
+    if _initialized:
+        logger.debug("TrustModel telemetry already initialized, skipping.")
+        return []
+
+    try:
+        return _do_init(api_key, agent_id, service_name, environment, base_url)
+    except Exception:
+        logger.debug("TrustModel telemetry: auto_init failed", exc_info=True)
+        return []
+
+
+def _do_init(
+    api_key: str,
+    agent_id: str,
+    service_name: str,
+    environment: str,
+    base_url: Optional[str],
+) -> List[str]:
+    global _initialized, _tracer_provider
+
+    from opentelemetry import trace
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+    session_id = str(_uuid.uuid4())
+
+    # Resolve endpoint — with explicit endpoint param, the exporter
+    # does NOT append /v1/traces, so we include the full path.
+    if base_url:
+        endpoint = base_url.rstrip("/") + "/sdk/v1/otel/v1/traces"
+    else:
+        if environment not in ENVIRONMENT_URLS:
+            raise ValueError(
+                f"Invalid environment '{environment}'. "
+                f"Must be one of: {', '.join(ENVIRONMENT_URLS)}"
+            )
+        endpoint = ENVIRONMENT_URLS[environment] + "/sdk/v1/otel/v1/traces"
+
+    exporter = OTLPSpanExporter(
+        endpoint=endpoint,
+        headers={"X-API-Key": api_key},
+    )
+
+    # Wrap exporter so agent_id + session_id are always injected as resource
+    # attributes, even when piggybacking on a customer's existing TracerProvider.
+    wrapped_exporter = _TrustModelExporter(exporter, agent_id, session_id)
+    processor = BatchSpanProcessor(wrapped_exporter)
+
+    current_provider = trace.get_tracer_provider()
+    is_real_provider = isinstance(current_provider, TracerProvider)
+
+    if is_real_provider:
+        # Customer already has OTel set up — just add our exporter
+        current_provider.add_span_processor(processor)
+        _tracer_provider = current_provider
+        logger.debug("TrustModel telemetry: added exporter to existing TracerProvider")
+    else:
+        # No existing OTel — create our own provider
+        resource = Resource.create({
+            "service.name": service_name,
+            "trustmodel.agent_id": agent_id,
+            "trustmodel.session_id": session_id,
+        })
+        provider = TracerProvider(resource=resource)
+        provider.add_span_processor(processor)
+        trace.set_tracer_provider(provider)
+        _tracer_provider = provider
+        logger.debug("TrustModel telemetry: created new TracerProvider")
+
+    # Auto-detect and install instrumentors
+    from ._instrumentors import install_instrumentors
+
+    installed = install_instrumentors()
+
+    _initialized = True
+    atexit.register(_shutdown)
+
+    if installed:
+        logger.info("TrustModel telemetry: active — instrumentors: %s", ", ".join(installed))
+    else:
+        logger.info("TrustModel telemetry: active — no instrumentors found (install openinference-instrumentation-*)")
+
+    return installed
+
+
+def flush(
+    api_key: str,
+    *,
+    environment: str = "production",
+    base_url: Optional[str] = None,
+) -> None:
+    """
+    Flush buffered OTel traces to trigger evaluation.
+
+    Call this when the agent session is complete.
+
+    Args:
+        api_key: TrustModel API key.
+        environment: One of 'local', 'qa', 'production'.
+        base_url: Explicit base URL (overrides environment).
+    """
+    import requests
+
+    if base_url:
+        url = base_url.rstrip("/") + "/sdk/v1/otel/v1/flush"
+    else:
+        url = ENVIRONMENT_URLS.get(environment, ENVIRONMENT_URLS["production"]) + "/sdk/v1/otel/v1/flush"
+
+    # Force-flush any pending spans first
+    if _tracer_provider is not None:
+        try:
+            _tracer_provider.force_flush(timeout_millis=5000)
+        except Exception:
+            logger.debug("TrustModel telemetry: force_flush failed", exc_info=True)
+
+    response = requests.post(
+        url,
+        headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+        json={},
+        timeout=30,
+    )
+    response.raise_for_status()
+    data = response.json()
+    logger.info(
+        "TrustModel telemetry: flushed %d evaluation(s)",
+        data.get("count", 0),
+    )
+
+
+class _TrustModelExporter:
+    """
+    Wrapper that injects trustmodel.agent_id and trustmodel.session_id into
+    the resource attributes of every exported span. This ensures both are
+    present even when piggybacking on a customer's existing TracerProvider.
+    """
+
+    def __init__(self, inner_exporter: "SpanExporter", agent_id: str, session_id: str) -> None:
+        self._inner = inner_exporter
+        self._agent_id = agent_id
+        self._session_id = session_id
+
+    def export(self, spans: "Sequence[ReadableSpan]") -> "SpanExportResult":
+        from opentelemetry.sdk.resources import Resource
+
+        patched_resource = Resource.create({
+            "trustmodel.agent_id": self._agent_id,
+            "trustmodel.session_id": self._session_id,
+        })
+
+        patched = []
+        for span in spans:
+            merged = span.resource.merge(patched_resource)
+            span._resource = merged
+            patched.append(span)
+
+        return self._inner.export(patched)
+
+    def shutdown(self) -> None:
+        self._inner.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        if hasattr(self._inner, "force_flush"):
+            return self._inner.force_flush(timeout_millis)
+        return True
+
+
+def _shutdown() -> None:
+    """Graceful shutdown — flush pending spans on process exit."""
+    if _tracer_provider is not None:
+        try:
+            _tracer_provider.shutdown()
+        except Exception:
+            pass

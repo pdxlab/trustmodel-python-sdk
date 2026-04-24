@@ -30,6 +30,9 @@ try:
 except PackageNotFoundError:
     # Package not installed, use fallback
     __version__ = "0.1.0"
+
+from .telemetry import auto_init
+
 __all__ = [
     "TrustModelClient",
     "TrustModelError",
@@ -39,4 +42,5 @@ __all__ = [
     "ValidationError",
     "InsufficientCreditsError",
     "ConnectionValidationError",
+    "auto_init",
 ]
