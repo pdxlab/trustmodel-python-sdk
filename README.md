@@ -1159,7 +1159,6 @@ Spans fan out to both your existing exporter and TrustModel's. Nothing in your e
 | `domain` | no | One of `fair_lending`, `hr_bias`, `healthcare`, `general_ai`. Determines which evaluators run. |
 | `frameworks` | no | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`) |
 | `service_name` | no | Logical service name (default: `"default"`) |
-| `environment` | no | One of `local`, `qa`, `production` (default: `production`) |
 
 ### Manual Flush
 
