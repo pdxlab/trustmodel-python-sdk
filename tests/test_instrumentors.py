@@ -6,7 +6,11 @@ import pytest
 
 try:
     from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
+    from opentelemetry.sdk.trace.export import (
+        SimpleSpanProcessor,
+        SpanExporter,
+        SpanExportResult,
+    )
 
     HAS_OTEL = True
 except ImportError:
@@ -15,21 +19,23 @@ except ImportError:
 pytestmark = pytest.mark.skipif(not HAS_OTEL, reason="opentelemetry-sdk not installed")
 
 
-class _InMemoryExporter(SpanExporter):
-    """Minimal in-memory exporter for tests."""
+if HAS_OTEL:
 
-    def __init__(self):
-        self._spans = []
+    class _InMemoryExporter(SpanExporter):
+        """Minimal in-memory exporter for tests."""
 
-    def export(self, spans):
-        self._spans.extend(spans)
-        return SpanExportResult.SUCCESS
+        def __init__(self):
+            self._spans = []
 
-    def shutdown(self):
-        pass
+        def export(self, spans):
+            self._spans.extend(spans)
+            return SpanExportResult.SUCCESS
 
-    def get_finished_spans(self):
-        return list(self._spans)
+        def shutdown(self):
+            pass
+
+        def get_finished_spans(self):
+            return list(self._spans)
 
 
 class TestManualSpanCapture:

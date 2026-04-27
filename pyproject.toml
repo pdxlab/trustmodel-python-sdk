@@ -137,6 +137,15 @@ strict_equality = true
 module = "tests.*"
 disallow_untyped_defs = false
 
+[[tool.mypy.overrides]]
+# Optional telemetry deps — installed via [telemetry] extra. CI runs mypy
+# without these installed, so suppress missing-import errors.
+module = [
+    "opentelemetry.*",
+    "openinference.*",
+]
+ignore_missing_imports = true
+
 [tool.ruff]
 target-version = "py37"
 line-length = 100

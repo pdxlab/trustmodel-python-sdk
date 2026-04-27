@@ -1,10 +1,21 @@
 """
 Tests for trustmodel.telemetry — auto_init, instrumentors, and flush.
+
+Skipped entirely if telemetry extras aren't installed.
 """
 
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+try:
+    import opentelemetry  # noqa: F401
+
+    HAS_TELEMETRY = True
+except ImportError:
+    HAS_TELEMETRY = False
+
+pytestmark = pytest.mark.skipif(not HAS_TELEMETRY, reason="trustmodel[telemetry] not installed")
 
 
 def _reset():
