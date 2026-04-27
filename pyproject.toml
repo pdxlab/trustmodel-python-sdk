@@ -186,6 +186,12 @@ source = ["src/trustmodel"]
 omit = [
     "*/tests/*",
     "*/test_*",
+    # Telemetry code paths require real OTel runtime + live OpenInference
+    # instrumentors to exercise meaningfully — covered by integration tests
+    # in trus638-testing rather than unit tests here.
+    "*/telemetry/*",
+    "*/endpoints/frameworks.py",
+    "*/models/frameworks.py",
 ]
 
 [tool.coverage.report]
