@@ -1058,7 +1058,7 @@ Capture every LLM and tool call your AI agent makes — without changing your ex
 1. You call `auto_init(api_key, agent_id, ...)` once at startup.
 2. The SDK auto-detects which AI libraries you're using (OpenAI, Anthropic, LangChain, etc.) and installs an OpenInference instrumentor for each.
 3. Every subsequent LLM / tool call is captured as an OpenTelemetry span and streamed to the TrustModel gateway.
-4. The TrustModel Control Plane buffers traces server-side, groups them by `agent_id`, and runs evaluation on the schedule you configure (manual, daily, weekly, monthly).
+4. The TrustModel Control Plane buffers traces server-side, groups them by `agent_id` + `domain` + `frameworks`, and runs evaluation on the schedule you configure (daily, weekly, or monthly).
 
 ### Installation
 
@@ -1160,20 +1160,11 @@ Spans fan out to both your existing exporter and TrustModel's. Nothing in your e
 | `frameworks` | yes | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`). Use `client.frameworks.list(domain=...)` to discover. |
 | `service_name` | no | Logical service name (default: `"default"`) |
 
-### Manual Flush
-
-By default the SDK uses `BatchSpanProcessor` which sends spans every ~5 seconds. Pending spans are flushed automatically on process exit (`atexit`). If you want to force-trigger an evaluation immediately:
-
-```python
-from trustmodel.telemetry import flush
-flush(api_key="tm-...")
-```
-
 ### Schedule and Evaluation
 
 Configure when buffered traces are evaluated in the [Control Plane dashboard](https://app.trustmodel.ai):
 
-- **Manual** — only when you click "Trigger Evaluation Now" or call the flush API
+- **Manual** — only when you click "Trigger Evaluation Now"
 - **Daily / Weekly / Monthly** — automatically via cron at midnight UTC
 
 Each evaluation produces:
