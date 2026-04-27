@@ -13,12 +13,15 @@ from __future__ import annotations
 import atexit
 import logging
 import uuid as _uuid
-from typing import List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace import TracerProvider as SDKTracerProvider
 
 logger = logging.getLogger(__name__)
 
 _initialized = False
-_tracer_provider = None
+_tracer_provider: Optional[SDKTracerProvider] = None
 
 ENVIRONMENT_URLS = {
     "local": "http://localhost:8000",
@@ -116,15 +119,14 @@ def _do_init(
     # Wrap exporter so agent_id + session_id + domain + frameworks are always
     # injected as resource attributes, even when piggybacking on a customer's
     # existing TracerProvider.
-    wrapped_exporter = _TrustModelExporter(
+    wrapped_exporter = _make_trustmodel_exporter(
         exporter, agent_id, session_id, domain_str, frameworks_str
     )
     processor = BatchSpanProcessor(wrapped_exporter)
 
     current_provider = trace.get_tracer_provider()
-    is_real_provider = isinstance(current_provider, TracerProvider)
 
-    if is_real_provider:
+    if isinstance(current_provider, TracerProvider):
         # Customer already has OTel set up — just add our exporter
         current_provider.add_span_processor(processor)
         _tracer_provider = current_provider
@@ -158,7 +160,9 @@ def _do_init(
     if installed:
         logger.info("TrustModel telemetry: active — instrumentors: %s", ", ".join(installed))
     else:
-        logger.info("TrustModel telemetry: active — no instrumentors found (install openinference-instrumentation-*)")
+        logger.info(
+            "TrustModel telemetry: active — no instrumentors found (install openinference-instrumentation-*)"
+        )
 
     return installed
 
@@ -184,7 +188,10 @@ def flush(
     if base_url:
         url = base_url.rstrip("/") + "/sdk/v1/otel/v1/flush"
     else:
-        url = ENVIRONMENT_URLS.get(environment, ENVIRONMENT_URLS["production"]) + "/sdk/v1/otel/v1/flush"
+        url = (
+            ENVIRONMENT_URLS.get(environment, ENVIRONMENT_URLS["production"])
+            + "/sdk/v1/otel/v1/flush"
+        )
 
     # Force-flush any pending spans first
     if _tracer_provider is not None:
@@ -207,56 +214,58 @@ def flush(
     )
 
 
-class _TrustModelExporter:
+def _make_trustmodel_exporter(
+    inner_exporter: Any,
+    agent_id: str,
+    session_id: str,
+    domain: str = "",
+    frameworks: str = "",
+) -> Any:
     """
-    Wrapper that injects TrustModel resource attributes (agent_id,
-    session_id, domain, frameworks) into every exported span. Ensures
-    these are present even when piggybacking on a customer's existing
-    TracerProvider where we cannot modify the Resource.
+    Build a SpanExporter subclass that wraps the inner exporter and injects
+    TrustModel resource attributes on every exported span. Implemented as a
+    factory so SpanExporter can be a runtime base class without polluting
+    module-level imports (telemetry extras may be missing at import time).
     """
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace.export import SpanExporter as _SpanExporter
 
-    def __init__(
-        self,
-        inner_exporter: "SpanExporter",
-        agent_id: str,
-        session_id: str,
-        domain: str = "",
-        frameworks: str = "",
-    ) -> None:
-        self._inner = inner_exporter
-        self._agent_id = agent_id
-        self._session_id = session_id
-        self._domain = domain
-        self._frameworks = frameworks
+    class _TrustModelExporter(_SpanExporter):
+        def __init__(self) -> None:
+            self._inner = inner_exporter
+            self._agent_id = agent_id
+            self._session_id = session_id
+            self._domain = domain
+            self._frameworks = frameworks
 
-    def export(self, spans: "Sequence[ReadableSpan]") -> "SpanExportResult":
-        from opentelemetry.sdk.resources import Resource
+        def export(self, spans):  # type: ignore[no-untyped-def]
+            attrs = {
+                "trustmodel.agent_id": self._agent_id,
+                "trustmodel.session_id": self._session_id,
+            }
+            if self._domain:
+                attrs["trustmodel.domain"] = self._domain
+            if self._frameworks:
+                attrs["trustmodel.frameworks"] = self._frameworks
+            patched_resource = Resource.create(attrs)
 
-        attrs = {
-            "trustmodel.agent_id": self._agent_id,
-            "trustmodel.session_id": self._session_id,
-        }
-        if self._domain:
-            attrs["trustmodel.domain"] = self._domain
-        if self._frameworks:
-            attrs["trustmodel.frameworks"] = self._frameworks
-        patched_resource = Resource.create(attrs)
+            patched = []
+            for span in spans:
+                merged = span.resource.merge(patched_resource)
+                span._resource = merged
+                patched.append(span)
 
-        patched = []
-        for span in spans:
-            merged = span.resource.merge(patched_resource)
-            span._resource = merged
-            patched.append(span)
+            return self._inner.export(patched)
 
-        return self._inner.export(patched)
+        def shutdown(self) -> None:
+            self._inner.shutdown()
 
-    def shutdown(self) -> None:
-        self._inner.shutdown()
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            if hasattr(self._inner, "force_flush"):
+                return bool(self._inner.force_flush(timeout_millis))
+            return True
 
-    def force_flush(self, timeout_millis: int = 30000) -> bool:
-        if hasattr(self._inner, "force_flush"):
-            return self._inner.force_flush(timeout_millis)
-        return True
+    return _TrustModelExporter()
 
 
 def _shutdown() -> None:

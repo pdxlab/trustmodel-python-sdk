@@ -7,7 +7,7 @@ for use with `auto_init(domain=..., frameworks=[...])`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 
 from ..models.frameworks import Framework
 
@@ -83,9 +83,12 @@ class FrameworksEndpoint:
         if domain:
             params["framework_type"] = domain
 
-        response = self._client.get("/api/agent-evaluation/frameworks/", params=params)
+        response: Any = self._client.get("/api/agent-evaluation/frameworks/", params=params)
 
         # API may return a list or a paginated object {results: [...]}
-        items = response if isinstance(response, list) else response.get("results", [])
+        if isinstance(response, list):
+            items = response
+        else:
+            items = response.get("results", [])
 
         return [Framework(**item) for item in items]
