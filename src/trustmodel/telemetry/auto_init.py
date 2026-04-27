@@ -31,6 +31,8 @@ def auto_init(
     api_key: str,
     *,
     agent_id: str,
+    domain: Optional[str] = None,
+    frameworks: Optional[List[str]] = None,
     service_name: str = "default",
     environment: str = "production",
     base_url: Optional[str] = None,
@@ -45,6 +47,12 @@ def auto_init(
         api_key: TrustModel API key (tm-...).
         agent_id: Unique identifier for this agent. All traces are grouped
                   and evaluated per agent_id.
+        domain: Domain classification (e.g., 'fair_lending', 'hr_bias',
+                'healthcare', 'general_ai'). Use TrustModelClient.frameworks
+                to discover available domains.
+        frameworks: List of compliance framework slugs (e.g.,
+                ['eu-ai-act-high-risk', 'iso-42001']). Use
+                TrustModelClient.frameworks.list(domain=...) to discover.
         service_name: Logical service name for this application.
         environment: One of 'local', 'qa', 'production'.
         base_url: Explicit base URL (overrides environment).
@@ -59,7 +67,7 @@ def auto_init(
         return []
 
     try:
-        return _do_init(api_key, agent_id, service_name, environment, base_url)
+        return _do_init(api_key, agent_id, domain, frameworks, service_name, environment, base_url)
     except Exception:
         logger.debug("TrustModel telemetry: auto_init failed", exc_info=True)
         return []
@@ -68,6 +76,8 @@ def auto_init(
 def _do_init(
     api_key: str,
     agent_id: str,
+    domain: Optional[str],
+    frameworks: Optional[List[str]],
     service_name: str,
     environment: str,
     base_url: Optional[str],
@@ -99,9 +109,16 @@ def _do_init(
         headers={"X-API-Key": api_key},
     )
 
-    # Wrap exporter so agent_id + session_id are always injected as resource
-    # attributes, even when piggybacking on a customer's existing TracerProvider.
-    wrapped_exporter = _TrustModelExporter(exporter, agent_id, session_id)
+    # Normalize domain + frameworks
+    domain_str = domain or ""
+    frameworks_str = ",".join(frameworks) if frameworks else ""
+
+    # Wrap exporter so agent_id + session_id + domain + frameworks are always
+    # injected as resource attributes, even when piggybacking on a customer's
+    # existing TracerProvider.
+    wrapped_exporter = _TrustModelExporter(
+        exporter, agent_id, session_id, domain_str, frameworks_str
+    )
     processor = BatchSpanProcessor(wrapped_exporter)
 
     current_provider = trace.get_tracer_provider()
@@ -114,11 +131,16 @@ def _do_init(
         logger.debug("TrustModel telemetry: added exporter to existing TracerProvider")
     else:
         # No existing OTel — create our own provider
-        resource = Resource.create({
+        resource_attrs = {
             "service.name": service_name,
             "trustmodel.agent_id": agent_id,
             "trustmodel.session_id": session_id,
-        })
+        }
+        if domain_str:
+            resource_attrs["trustmodel.domain"] = domain_str
+        if frameworks_str:
+            resource_attrs["trustmodel.frameworks"] = frameworks_str
+        resource = Resource.create(resource_attrs)
         provider = TracerProvider(resource=resource)
         provider.add_span_processor(processor)
         trace.set_tracer_provider(provider)
@@ -187,23 +209,38 @@ def flush(
 
 class _TrustModelExporter:
     """
-    Wrapper that injects trustmodel.agent_id and trustmodel.session_id into
-    the resource attributes of every exported span. This ensures both are
-    present even when piggybacking on a customer's existing TracerProvider.
+    Wrapper that injects TrustModel resource attributes (agent_id,
+    session_id, domain, frameworks) into every exported span. Ensures
+    these are present even when piggybacking on a customer's existing
+    TracerProvider where we cannot modify the Resource.
     """
 
-    def __init__(self, inner_exporter: "SpanExporter", agent_id: str, session_id: str) -> None:
+    def __init__(
+        self,
+        inner_exporter: "SpanExporter",
+        agent_id: str,
+        session_id: str,
+        domain: str = "",
+        frameworks: str = "",
+    ) -> None:
         self._inner = inner_exporter
         self._agent_id = agent_id
         self._session_id = session_id
+        self._domain = domain
+        self._frameworks = frameworks
 
     def export(self, spans: "Sequence[ReadableSpan]") -> "SpanExportResult":
         from opentelemetry.sdk.resources import Resource
 
-        patched_resource = Resource.create({
+        attrs = {
             "trustmodel.agent_id": self._agent_id,
             "trustmodel.session_id": self._session_id,
-        })
+        }
+        if self._domain:
+            attrs["trustmodel.domain"] = self._domain
+        if self._frameworks:
+            attrs["trustmodel.frameworks"] = self._frameworks
+        patched_resource = Resource.create(attrs)
 
         patched = []
         for span in spans:

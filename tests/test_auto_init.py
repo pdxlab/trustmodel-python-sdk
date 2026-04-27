@@ -62,7 +62,7 @@ class TestDoInitEndpoints:
         ):
             from trustmodel.telemetry.auto_init import _do_init
             try:
-                _do_init(api_key, "test-agent", "default", environment, base_url)
+                _do_init(api_key, "test-agent", None, None, "default", environment, base_url)
             except Exception:
                 pass  # May fail on BatchSpanProcessor with mock, that's fine
         return mock_exporter_cls.call_args.kwargs if mock_exporter_cls.call_args else {}
@@ -90,7 +90,7 @@ class TestDoInitEndpoints:
     def test_invalid_environment_raises(self):
         from trustmodel.telemetry.auto_init import _do_init
         with pytest.raises(ValueError, match="Invalid environment"):
-            _do_init("tm-test", "test-agent", "default", "invalid_env", None)
+            _do_init("tm-test", "test-agent", None, None, "default", "invalid_env", None)
 
 
 class TestInstallInstrumentors:

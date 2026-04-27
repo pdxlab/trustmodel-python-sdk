@@ -18,6 +18,7 @@ from .endpoints.batch_jobs import BatchJobsEndpoint
 from .endpoints.config import ConfigEndpoint
 from .endpoints.credits import CreditsEndpoint
 from .endpoints.evaluations import EvaluationsEndpoint
+from .endpoints.frameworks import FrameworksEndpoint
 from .endpoints.galileo import GalileoEndpoint
 from .endpoints.models import ModelsEndpoint
 from .exceptions import (
@@ -120,6 +121,7 @@ class TrustModelClient:
         self.batch_jobs = BatchJobsEndpoint(self)
         self.agentic = AgenticEndpoint(self)
         self.galileo = GalileoEndpoint(self)
+        self.frameworks = FrameworksEndpoint(self)
 
     def _request(
         self,
