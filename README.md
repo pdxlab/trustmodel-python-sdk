@@ -1160,7 +1160,6 @@ Spans fan out to both your existing exporter and TrustModel's. Nothing in your e
 | `frameworks` | no | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`) |
 | `service_name` | no | Logical service name (default: `"default"`) |
 | `environment` | no | One of `local`, `qa`, `production` (default: `production`) |
-| `base_url` | no | Override the gateway URL explicitly |
 
 ### Manual Flush
 
