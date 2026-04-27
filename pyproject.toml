@@ -37,24 +37,27 @@ dependencies = [
     "python-dateutil>=2.8.0",
     "eval-type-backport>=0.2.0; python_version<'3.10'",
     "importlib-metadata>=4.0.0; python_version<'3.8'",
-    # Telemetry (OTel core)
-    "opentelemetry-api>=1.20.0",
-    "opentelemetry-sdk>=1.20.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.20.0",
-    # OpenInference instrumentors (all supported AI libraries)
-    "openinference-instrumentation-openai>=0.1.0",
-    "openinference-instrumentation-anthropic>=0.1.0",
-    "openinference-instrumentation-langchain>=0.1.0",
-    "openinference-instrumentation-llama-index>=0.1.0",
-    "openinference-instrumentation-bedrock>=0.1.0",
-    "openinference-instrumentation-mistralai>=0.1.0",
-    "openinference-instrumentation-groq>=0.1.0",
-    "openinference-instrumentation-crewai>=0.1.0",
-    "openinference-instrumentation-vertexai>=0.1.0",
-    "openinference-instrumentation-dspy>=0.1.0",
 ]
 
 [project.optional-dependencies]
+# Auto-capture AI agent traces and stream them to TrustModel.
+# Install with: pip install "trustmodel[telemetry]"
+# Requires Python 3.10+ because several OpenInference instrumentors do.
+telemetry = [
+    "opentelemetry-api>=1.20.0; python_version>='3.10'",
+    "opentelemetry-sdk>=1.20.0; python_version>='3.10'",
+    "opentelemetry-exporter-otlp-proto-http>=1.20.0; python_version>='3.10'",
+    "openinference-instrumentation-openai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-anthropic>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-langchain>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-llama-index>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-bedrock>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-mistralai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-groq>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-crewai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-vertexai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-dspy>=0.1.0; python_version>='3.10'",
+]
 dev = [
     "pytest>=7.0.0,<8.0.0; python_version<'3.8'",
     "pytest>=7.0.0; python_version>='3.8'",
