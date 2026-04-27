@@ -30,6 +30,17 @@ try:
 except PackageNotFoundError:
     # Package not installed, use fallback
     __version__ = "0.1.0"
+
+# Telemetry (auto_init) is an optional feature.
+# Install with: pip install "trustmodel[telemetry]"
+# If telemetry deps are missing, importing the SDK still works.
+try:
+    from .telemetry import auto_init  # noqa: F401
+
+    _HAS_TELEMETRY = True
+except ImportError:
+    _HAS_TELEMETRY = False
+
 __all__ = [
     "TrustModelClient",
     "TrustModelError",
@@ -40,3 +51,5 @@ __all__ = [
     "InsufficientCreditsError",
     "ConnectionValidationError",
 ]
+if _HAS_TELEMETRY:
+    __all__.append("auto_init")

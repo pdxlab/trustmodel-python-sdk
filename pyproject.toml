@@ -40,6 +40,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Auto-capture AI agent traces and stream them to TrustModel.
+# Install with: pip install "trustmodel[telemetry]"
+# Requires Python 3.10+ because several OpenInference instrumentors do.
+telemetry = [
+    "opentelemetry-api>=1.20.0; python_version>='3.10'",
+    "opentelemetry-sdk>=1.20.0; python_version>='3.10'",
+    "opentelemetry-exporter-otlp-proto-http>=1.20.0; python_version>='3.10'",
+    "openinference-instrumentation-openai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-anthropic>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-langchain>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-llama-index>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-bedrock>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-mistralai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-groq>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-crewai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-vertexai>=0.1.0; python_version>='3.10'",
+    "openinference-instrumentation-dspy>=0.1.0; python_version>='3.10'",
+]
 dev = [
     "pytest>=7.0.0,<8.0.0; python_version<'3.8'",
     "pytest>=7.0.0; python_version>='3.8'",
@@ -119,6 +137,15 @@ strict_equality = true
 module = "tests.*"
 disallow_untyped_defs = false
 
+[[tool.mypy.overrides]]
+# Optional telemetry deps — installed via [telemetry] extra. CI runs mypy
+# without these installed, so suppress missing-import errors.
+module = [
+    "opentelemetry.*",
+    "openinference.*",
+]
+ignore_missing_imports = true
+
 [tool.ruff]
 target-version = "py37"
 line-length = 100
@@ -159,6 +186,12 @@ source = ["src/trustmodel"]
 omit = [
     "*/tests/*",
     "*/test_*",
+    # Telemetry code paths require real OTel runtime + live OpenInference
+    # instrumentors to exercise meaningfully — covered by integration tests
+    # in trus638-testing rather than unit tests here.
+    "*/telemetry/*",
+    "*/endpoints/frameworks.py",
+    "*/models/frameworks.py",
 ]
 
 [tool.coverage.report]
