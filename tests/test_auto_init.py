@@ -34,13 +34,29 @@ class TestAutoInit:
         from trustmodel.telemetry.auto_init import auto_init
 
         with patch("trustmodel.telemetry.auto_init._do_init", side_effect=RuntimeError("boom")):
-            assert auto_init(api_key="tm-test", agent_id="test-agent") == []
+            assert (
+                auto_init(
+                    api_key="tm-test",
+                    agent_id="test-agent",
+                    domain="general_ai",
+                    frameworks=["nist-ai-rmf"],
+                )
+                == []
+            )
 
     def test_safe_fail_on_import_error(self):
         from trustmodel.telemetry.auto_init import auto_init
 
         with patch("trustmodel.telemetry.auto_init._do_init", side_effect=ImportError("no otel")):
-            assert auto_init(api_key="tm-test", agent_id="test-agent") == []
+            assert (
+                auto_init(
+                    api_key="tm-test",
+                    agent_id="test-agent",
+                    domain="general_ai",
+                    frameworks=["nist-ai-rmf"],
+                )
+                == []
+            )
 
     def test_idempotent(self):
         """When _initialized is True, auto_init returns [] immediately."""
@@ -51,10 +67,20 @@ class TestAutoInit:
             "opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter",
             MagicMock(),
         ):
-            auto_init_fn(api_key="tm-test", agent_id="test-agent")
+            auto_init_fn(
+                api_key="tm-test",
+                agent_id="test-agent",
+                domain="general_ai",
+                frameworks=["nist-ai-rmf"],
+            )
 
         # Second call should return [] because _initialized is True
-        second = auto_init_fn(api_key="tm-test", agent_id="test-agent")
+        second = auto_init_fn(
+            api_key="tm-test",
+            agent_id="test-agent",
+            domain="general_ai",
+            frameworks=["nist-ai-rmf"],
+        )
         assert second == []
 
 
@@ -76,7 +102,15 @@ class TestDoInitEndpoints:
             from trustmodel.telemetry.auto_init import _do_init
 
             try:
-                _do_init(api_key, "test-agent", None, None, "default", environment, base_url)
+                _do_init(
+                    api_key,
+                    "test-agent",
+                    "general_ai",
+                    ["nist-ai-rmf"],
+                    "default",
+                    environment,
+                    base_url,
+                )
             except Exception:
                 pass  # May fail on BatchSpanProcessor with mock, that's fine
         return mock_exporter_cls.call_args.kwargs if mock_exporter_cls.call_args else {}
@@ -105,7 +139,15 @@ class TestDoInitEndpoints:
         from trustmodel.telemetry.auto_init import _do_init
 
         with pytest.raises(ValueError, match="Invalid environment"):
-            _do_init("tm-test", "test-agent", None, None, "default", "invalid_env", None)
+            _do_init(
+                "tm-test",
+                "test-agent",
+                "general_ai",
+                ["nist-ai-rmf"],
+                "default",
+                "invalid_env",
+                None,
+            )
 
 
 class TestInstallInstrumentors:

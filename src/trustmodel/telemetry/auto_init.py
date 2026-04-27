@@ -34,8 +34,8 @@ def auto_init(
     api_key: str,
     *,
     agent_id: str,
-    domain: Optional[str] = None,
-    frameworks: Optional[List[str]] = None,
+    domain: str,
+    frameworks: List[str],
     service_name: str = "default",
     environment: str = "production",
     base_url: Optional[str] = None,
@@ -50,20 +50,32 @@ def auto_init(
         api_key: TrustModel API key (tm-...).
         agent_id: Unique identifier for this agent. All traces are grouped
                   and evaluated per agent_id.
-        domain: Domain classification (e.g., 'fair_lending', 'hr_bias',
-                'healthcare', 'general_ai'). Use TrustModelClient.frameworks
-                to discover available domains.
+        domain: Domain classification — one of 'fair_lending', 'hr_bias',
+                'healthcare', 'general_ai'. Required. Use
+                TrustModelClient.frameworks.list_domains() to discover.
         frameworks: List of compliance framework slugs (e.g.,
-                ['eu-ai-act-high-risk', 'iso-42001']). Use
-                TrustModelClient.frameworks.list(domain=...) to discover.
+                ['eu-ai-act-high-risk', 'iso-42001']). Required and must
+                be non-empty. Use TrustModelClient.frameworks.list(domain=...)
+                to discover available slugs.
         service_name: Logical service name for this application.
         environment: One of 'local', 'qa', 'production'.
         base_url: Explicit base URL (overrides environment).
 
     Returns:
         List of instrumentor names that were successfully installed.
+
+    Raises:
+        ValueError: If `domain` is empty or `frameworks` is empty/missing.
     """
     global _initialized, _tracer_provider
+
+    if not domain:
+        raise ValueError("auto_init() requires a non-empty 'domain' argument.")
+    if not frameworks:
+        raise ValueError(
+            "auto_init() requires a non-empty 'frameworks' list. "
+            "Use TrustModelClient.frameworks.list(domain=...) to discover slugs."
+        )
 
     if _initialized:
         logger.debug("TrustModel telemetry already initialized, skipping.")
@@ -79,8 +91,8 @@ def auto_init(
 def _do_init(
     api_key: str,
     agent_id: str,
-    domain: Optional[str],
-    frameworks: Optional[List[str]],
+    domain: str,
+    frameworks: List[str],
     service_name: str,
     environment: str,
     base_url: Optional[str],
@@ -112,9 +124,9 @@ def _do_init(
         headers={"X-API-Key": api_key},
     )
 
-    # Normalize domain + frameworks
-    domain_str = domain or ""
-    frameworks_str = ",".join(frameworks) if frameworks else ""
+    # Normalize domain + frameworks (both required, validated upstream)
+    domain_str = domain
+    frameworks_str = ",".join(frameworks)
 
     # Wrap exporter so agent_id + session_id + domain + frameworks are always
     # injected as resource attributes, even when piggybacking on a customer's

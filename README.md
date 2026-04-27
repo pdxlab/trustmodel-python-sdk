@@ -23,6 +23,36 @@
 
 Evaluate AI models for safety, bias, and performance with a simple, intuitive interface.
 
+## Table of Contents
+
+- [Features](#features)
+- [Installation](#installation)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Authentication](#authentication)
+- [Evaluation Modes](#evaluation-modes)
+  - [Getting Available Vendors](#getting-available-vendors)
+  - [Getting Available Models](#getting-available-models)
+  - [Platform Key (Default)](#platform-key-default)
+  - [BYOK (Bring Your Own Key)](#byok-bring-your-own-key)
+  - [Custom Endpoint](#custom-endpoint)
+- [Core Concepts](#core-concepts)
+  - [Models](#models)
+  - [Evaluations](#evaluations)
+  - [Configuration](#configuration)
+  - [Credits Management](#credits-management)
+- [Error Handling](#error-handling)
+- [Rate Limiting](#rate-limiting)
+- [Webhook Notifications](#webhook-notifications)
+- [Advanced Usage](#advanced-usage)
+- [Framework Integration](#framework-integration)
+- [Zero-Config Auto-Capture (`auto_init`)](#zero-config-auto-capture-auto_init)
+- [Agentic Trace Evaluation](#agentic-trace-evaluation)
+- [Galileo Integration](#galileo-integration)
+- [Requirements](#requirements)
+- [Support](#support)
+- [License](#license)
+
 ## Features
 
 - 🚀 **Simple Interface**: Easy-to-use client for all TrustModel operations
@@ -31,12 +61,23 @@ Evaluate AI models for safety, bias, and performance with a simple, intuitive in
 - 🔄 **Reliable**: Automatic retries and comprehensive error handling
 - 📊 **Comprehensive**: Support for all evaluation types and configurations
 - 🌍 **Framework Agnostic**: Works with any Python framework or standalone scripts
+- 🛰️ **Zero-Config Auto-Capture**: Add two lines (`auto_init`) and every OpenAI / Anthropic / LangChain / CrewAI / etc. call is automatically traced and evaluated
 
 ## Installation
+
+Core SDK (works on Python 3.7+):
 
 ```bash
 pip install trustmodel
 ```
+
+Add the `telemetry` extra to enable zero-config auto-capture of AI agent calls (Python 3.10+ required):
+
+```bash
+pip install "trustmodel[telemetry]"
+```
+
+The `telemetry` extra installs OpenTelemetry plus all OpenInference instrumentors (OpenAI, Anthropic, LangChain, LlamaIndex, Bedrock, Mistral, Groq, CrewAI, VertexAI, DSPy). See [Zero-Config Auto-Capture](#zero-config-auto-capture-auto_init) below.
 
 ## Prerequisites
 
@@ -1006,6 +1047,140 @@ def evaluate():
         "evaluation_id": evaluation.id,
         "status": evaluation.status
     })
+```
+
+## Zero-Config Auto-Capture (`auto_init`)
+
+Capture every LLM and tool call your AI agent makes — without changing your existing code. Two lines, and TrustModel takes care of trace collection, batching, transport, and evaluation.
+
+### How It Works
+
+1. You call `auto_init(api_key, agent_id, ...)` once at startup.
+2. The SDK auto-detects which AI libraries you're using (OpenAI, Anthropic, LangChain, etc.) and installs an OpenInference instrumentor for each.
+3. Every subsequent LLM / tool call is captured as an OpenTelemetry span and streamed to the TrustModel gateway.
+4. The TrustModel Control Plane buffers traces server-side, groups them by `agent_id` + `domain` + `frameworks`, and runs evaluation on the schedule you configure (daily, weekly, or monthly).
+
+### Installation
+
+```bash
+pip install "trustmodel[telemetry]"
+```
+
+This installs OpenTelemetry plus the OpenInference instrumentors. **Python 3.10+ required** for the telemetry extra.
+
+If you only want the core SDK (e.g., `client.evaluations.create()`), `pip install trustmodel` works on Python 3.7+ but `auto_init` will not be available.
+
+### Quick Start
+
+```python
+from trustmodel.telemetry import auto_init
+
+auto_init(
+    api_key="tm-...",                       # your TrustModel API key
+    agent_id="my-customer-support-agent",    # any identifier you choose
+    domain="general_ai",                     # fair_lending | hr_bias | healthcare | general_ai
+    frameworks=["nist-ai-rmf"],              # one or more compliance framework slugs
+)
+
+# Your existing agent code — no changes needed
+import openai
+client = openai.OpenAI()
+client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "Hello"}],
+)
+```
+
+That's it. The OpenAI call is automatically captured and streamed to TrustModel.
+
+### Discovering Domains and Frameworks
+
+Use the `client.frameworks` endpoint to list available domains and the compliance frameworks within each:
+
+```python
+from trustmodel import TrustModelClient
+
+client = TrustModelClient(api_key="tm-...")
+
+# All available domains
+print(client.frameworks.list_domains())
+# ['fair_lending', 'hr_bias', 'healthcare', 'general_ai']
+
+# Frameworks for a specific domain
+for f in client.frameworks.list(domain="fair_lending"):
+    print(f"{f.slug}: {f.name} ({f.credits} credits)")
+```
+
+Use the `slug` values when calling `auto_init(frameworks=[...])`.
+
+### Supported AI Libraries
+
+`auto_init` will automatically activate instrumentation for any of these libraries that you have installed:
+
+| Library | Auto-detected via |
+|---------|-------------------|
+| OpenAI | `openinference-instrumentation-openai` |
+| Anthropic (Claude) | `openinference-instrumentation-anthropic` |
+| LangChain | `openinference-instrumentation-langchain` |
+| LlamaIndex | `openinference-instrumentation-llama-index` |
+| AWS Bedrock | `openinference-instrumentation-bedrock` |
+| Mistral AI | `openinference-instrumentation-mistralai` |
+| Groq | `openinference-instrumentation-groq` |
+| CrewAI | `openinference-instrumentation-crewai` |
+| Vertex AI | `openinference-instrumentation-vertexai` |
+| DSPy | `openinference-instrumentation-dspy` |
+
+All ten are installed by `pip install "trustmodel[telemetry]"`. The instrumentors are no-ops when the underlying library isn't being used — there's no overhead.
+
+### Existing OpenTelemetry Setup (Datadog, Jaeger, Honeycomb, Arize)
+
+If your application already has OpenTelemetry configured for another observability backend, `auto_init` detects this and **adds TrustModel as an additional exporter** rather than replacing your setup.
+
+```python
+# Your existing OTel setup (e.g., Datadog APM, Jaeger, Honeycomb)
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+provider = TracerProvider(...)
+trace.set_tracer_provider(provider)
+
+# Then add TrustModel — both backends now receive every span
+from trustmodel.telemetry import auto_init
+auto_init(api_key="tm-...", agent_id="my-agent")
+```
+
+Spans fan out to both your existing exporter and TrustModel's. Nothing in your existing pipeline is modified or replaced.
+
+### Parameters
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `api_key` | yes | Your TrustModel API key (`tm-...`) |
+| `agent_id` | yes | Any string you choose. All traces sharing this `agent_id` are grouped together for evaluation. |
+| `domain` | yes | One of `fair_lending`, `hr_bias`, `healthcare`, `general_ai`. Determines which evaluators run. |
+| `frameworks` | yes | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`). Use `client.frameworks.list(domain=...)` to discover. |
+| `service_name` | no | Logical service name (default: `"default"`) |
+
+### Schedule and Evaluation
+
+Configure when buffered traces are evaluated in the [Control Plane dashboard](https://app.trustmodel.ai):
+
+- **Manual** — only when you click "Trigger Evaluation Now"
+- **Daily / Weekly / Monthly** — automatically via cron at midnight UTC
+
+Each evaluation produces:
+- An overall trust score
+- Per-category breakdowns (safety, fairness, accuracy, etc.)
+- Findings and recommendations
+
+### Failure Modes (Safe by Design)
+
+`auto_init` wraps everything in `try/except`. If anything fails — missing dependencies, network issues, an instrumentor crash — your application keeps running. Telemetry is best-effort; nothing TrustModel does will break your agent.
+
+If the `[telemetry]` extras aren't installed and you try to import the telemetry module directly, you get a clear error:
+
+```
+ImportError: TrustModel telemetry requires extra dependencies.
+Install with: pip install "trustmodel[telemetry]"
 ```
 
 ## Agentic Trace Evaluation
