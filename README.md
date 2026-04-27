@@ -1156,8 +1156,8 @@ Spans fan out to both your existing exporter and TrustModel's. Nothing in your e
 |-----------|----------|-------------|
 | `api_key` | yes | Your TrustModel API key (`tm-...`) |
 | `agent_id` | yes | Any string you choose. All traces sharing this `agent_id` are grouped together for evaluation. |
-| `domain` | no | One of `fair_lending`, `hr_bias`, `healthcare`, `general_ai`. Determines which evaluators run. |
-| `frameworks` | no | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`) |
+| `domain` | yes | One of `fair_lending`, `hr_bias`, `healthcare`, `general_ai`. Determines which evaluators run. |
+| `frameworks` | yes | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`). Use `client.frameworks.list(domain=...)` to discover. |
 | `service_name` | no | Logical service name (default: `"default"`) |
 
 ### Manual Flush
