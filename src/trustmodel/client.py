@@ -21,6 +21,7 @@ from .endpoints.evaluations import EvaluationsEndpoint
 from .endpoints.frameworks import FrameworksEndpoint
 from .endpoints.galileo import GalileoEndpoint
 from .endpoints.models import ModelsEndpoint
+from .endpoints.splunk import SplunkEndpoint
 from .exceptions import (
     APIError,
     AuthenticationError,
@@ -121,6 +122,7 @@ class TrustModelClient:
         self.batch_jobs = BatchJobsEndpoint(self)
         self.agentic = AgenticEndpoint(self)
         self.galileo = GalileoEndpoint(self)
+        self.splunk = SplunkEndpoint(self)
         self.frameworks = FrameworksEndpoint(self)
 
     def _request(
