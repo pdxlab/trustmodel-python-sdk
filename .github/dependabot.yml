@@ -1,0 +1,30 @@
+version: 2
+updates:
+  # Python SDK dependencies — track AGT release for optional [agt] extra (TRUS-841).
+  # No auto-merge; PRs require review. Enhanced to quarterly schedule by TRUS-850.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    allow:
+      - dependency-type: "all"
+        update-type: "security"
+      - dependency-name: "agent-governance-toolkit"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "github-actions"
+    allow:
+      - dependency-type: "all"
+        update-type: "security"
