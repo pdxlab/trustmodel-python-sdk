@@ -16,6 +16,7 @@ except ImportError:
 
 from .client import TrustModelClient
 from .exceptions import (
+    AGTUnavailable,
     APIError,
     AuthenticationError,
     ConnectionValidationError,
@@ -50,6 +51,7 @@ __all__ = [
     "ValidationError",
     "InsufficientCreditsError",
     "ConnectionValidationError",
+    "AGTUnavailable",
 ]
 if _HAS_TELEMETRY:
     __all__.append("auto_init")

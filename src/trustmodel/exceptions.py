@@ -76,6 +76,19 @@ class EvaluationNotFoundError(APIError):
     pass
 
 
+class AGTUnavailable(TrustModelError):
+    """Raised when the optional ``[agt]`` extra is not installed.
+
+    The Prompt Defense surface requires ``agent-governance-toolkit``,
+    which ships behind the ``[agt]`` extra to avoid forcing the dep on
+    customers who only use the core SDK. Install with::
+
+        pip install "trustmodel[agt]"
+    """
+
+    pass
+
+
 class ConnectionValidationError(APIError):
     """
     Raised when BYOK or custom endpoint connection validation fails.
