@@ -35,6 +35,7 @@ from .galileo import (
     GalileoProject,
 )
 from .models import APIKeySource, Model
+from .prompt_defense import PromptDefenseResult, VectorFinding
 
 __all__ = [
     "AgenticEvaluation",
@@ -63,4 +64,6 @@ __all__ = [
     "ModelRun",
     "ModelRunStatus",
     "CrossModelSummary",
+    "PromptDefenseResult",
+    "VectorFinding",
 ]
