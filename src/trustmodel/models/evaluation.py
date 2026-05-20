@@ -135,6 +135,15 @@ class EvaluationCreate(BaseModel):
     domain_expert_description: Optional[DomainExpertType] = Field(
         default=None, description="Domain expertise when using domain-expert persona"
     )
+    system_prompt: Optional[str] = Field(
+        default=None,
+        description=(
+            "The agent's system prompt text. When provided, the eval engine "
+            "computes the ``prompt_resilience`` TrustScore dimension by running "
+            "Microsoft AGT's PromptDefense static analysis (TRUS-844). Omit to "
+            "skip that dimension."
+        ),
+    )
 
     model_config = ConfigDict(use_enum_values=True)
 
