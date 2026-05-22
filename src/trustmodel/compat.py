@@ -29,7 +29,26 @@ else:
             use_enum_values = True
 
         def model_dump(self, **kwargs: Any) -> Dict[str, Any]:
+            # Pydantic v2's ``model_dump(mode="json", ...)`` doesn't
+            # exist on v1's ``dict()`` — strip the v2-only kwarg(s)
+            # before falling through so callers can write v2 idioms
+            # and still run on 3.7-bound Pydantic v1.
+            kwargs.pop("mode", None)
             return self.dict(**kwargs)
+
+        @classmethod
+        def model_validate(cls, obj: Any, **_kwargs: Any) -> BaseModel:  # type: ignore[override]
+            """v2-style validator. Pydantic v1 exposes ``parse_obj`` for
+            the same operation; this shim lets the rest of the SDK use
+            the v2 idiom uniformly without branching on the runtime
+            Pydantic version at every call site.
+
+            Extra kwargs (``strict``, ``from_attributes``, ``context``,
+            …) v2 supports are silently dropped on v1 — none of the
+            SDK's call sites pass them, and matching the v2 signature
+            keeps mypy happy when it type-checks against a v2 install.
+            """
+            return cls.parse_obj(obj)
 
     def field_validator(*fields: str, mode: str = "after") -> Any:  # type: ignore[no-redef]
         pre = mode == "before"
