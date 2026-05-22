@@ -10,8 +10,17 @@ without translation layers.
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Optional
+
+# ``typing.Literal`` only exists on Python 3.8+; the SDK still supports
+# 3.7 per ``requires-python = ">=3.7"`` in pyproject.toml, so import the
+# 3.7 backport from ``typing_extensions`` (already a hard dep).
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
 
 from trustmodel.compat import BaseModel, Field
 
