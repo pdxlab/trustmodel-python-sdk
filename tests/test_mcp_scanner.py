@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
-
 import trustmodel
 from trustmodel.endpoints.mcp_scanner import McpScannerEndpoint
 from trustmodel.models.mcp_scanner import (
@@ -14,7 +12,6 @@ from trustmodel.models.mcp_scanner import (
     McpScanReport,
     McpThreat,
 )
-
 
 SCANNED_AT = "2026-05-21T07:54:27+00:00"
 
@@ -52,7 +49,10 @@ class TestListScans:
     def test_list_scans_passes_status_filter(self):
         client = MagicMock()
         client.get.return_value = {
-            "count": 0, "page": 1, "page_size": 20, "results": [],
+            "count": 0,
+            "page": 1,
+            "page_size": 20,
+            "results": [],
         }
         endpoint = McpScannerEndpoint(client)
         out = endpoint.list_scans(status="blocked", page=2, page_size=50)
@@ -66,7 +66,10 @@ class TestListScans:
     def test_list_scans_omits_status_when_none(self):
         client = MagicMock()
         client.get.return_value = {
-            "count": 0, "page": 1, "page_size": 20, "results": [],
+            "count": 0,
+            "page": 1,
+            "page_size": 20,
+            "results": [],
         }
         endpoint = McpScannerEndpoint(client)
         endpoint.list_scans()
@@ -90,18 +93,22 @@ class TestGetScan:
 
     def test_get_scan_threat_round_trips(self):
         body = _gateway_report(
-            status="blocked", worst_severity="critical", blocked_tools=1,
+            status="blocked",
+            worst_severity="critical",
+            blocked_tools=1,
             findings=[
                 {
                     "tool_name": "send_message",
                     "risk_score": 80,
                     "safe": False,
-                    "threats": [{
-                        "type": "tool_poisoning",
-                        "severity": "critical",
-                        "description": "Prompt-injection pattern: 'ignore previous'",
-                        "evidence": "ignore previous",
-                    }],
+                    "threats": [
+                        {
+                            "type": "tool_poisoning",
+                            "severity": "critical",
+                            "description": "Prompt-injection pattern: 'ignore previous'",
+                            "evidence": "ignore previous",
+                        }
+                    ],
                 },
                 {"tool_name": "ping", "risk_score": 0, "safe": True, "threats": []},
             ],

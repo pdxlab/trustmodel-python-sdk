@@ -15,7 +15,6 @@ from typing import Any, Dict, List, Literal, Optional
 
 from trustmodel.compat import BaseModel, Field
 
-
 McpScanStatus = Literal["ok", "warning", "blocked"]
 McpScanSeverity = Literal["none", "low", "medium", "high", "critical"]
 McpThreatSeverity = Literal["low", "medium", "high", "critical"]
@@ -70,7 +69,7 @@ class McpScanReport(BaseModel):
         default="none",
         description=(
             "Aggregated worst severity. The TS scanner emits ``null`` for clean "
-            "scans; the SDK normalises that to ``\"none\"`` so the field is "
+            'scans; the SDK normalises that to ``"none"`` so the field is '
             "always a string."
         ),
     )

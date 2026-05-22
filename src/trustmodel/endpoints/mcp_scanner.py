@@ -60,7 +60,7 @@ class McpScannerEndpoint:
         'ok'
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     # ── Read ───────────────────────────────────────────────────────────────
@@ -128,8 +128,7 @@ class McpScannerEndpoint:
             # Pydantic models serialise to dict — we feed the API the raw
             # dict shape the gateway expects.
             "findings": [
-                f.model_dump(mode="json") if hasattr(f, "model_dump") else dict(f)
-                for f in findings
+                f.model_dump(mode="json") if hasattr(f, "model_dump") else dict(f) for f in findings
             ],
             "scanned_at": scanned_at,
             "metadata": metadata or {},
