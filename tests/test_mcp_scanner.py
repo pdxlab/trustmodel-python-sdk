@@ -74,7 +74,10 @@ class TestListScans:
         endpoint = McpScannerEndpoint(client)
         endpoint.list_scans()
         # status must not appear in params when caller didn't pass it.
-        params = client.get.call_args.kwargs["params"]
+        # ``call_args[1]`` is the kwargs dict — the ``.kwargs`` attribute
+        # alias only exists on Python 3.8+ so use the tuple form for
+        # 3.7 compatibility.
+        params = client.get.call_args[1]["params"]
         assert "status" not in params
 
 
@@ -143,9 +146,12 @@ class TestCreateScan:
             scanned_at=SCANNED_AT,
         )
         client.post.assert_called_once()
-        path, _ = client.post.call_args.args, client.post.call_args.kwargs
-        assert path[0] == "/sdk/v1/mcp/scans/"
-        sent = client.post.call_args.kwargs["data"]
+        # ``call_args[0]`` / ``[1]`` is the (args, kwargs) tuple form
+        # that works on Python 3.7; the ``.args`` / ``.kwargs``
+        # attribute aliases were only added in 3.8.
+        args, kwargs = client.post.call_args[0], client.post.call_args[1]
+        assert args[0] == "/sdk/v1/mcp/scans/"
+        sent = kwargs["data"]
         assert sent["server_name"] == "stripe-payments"
         assert sent["status"] == "ok"
         assert sent["worst_severity"] is None  # gateway maps null → "none"
@@ -170,5 +176,5 @@ class TestCreateScan:
             scanned_at=SCANNED_AT,
             metadata={"corr_id": "abc"},
         )
-        sent = client.post.call_args.kwargs["data"]
+        sent = client.post.call_args[1]["data"]
         assert sent["metadata"] == {"corr_id": "abc"}
