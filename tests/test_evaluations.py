@@ -113,9 +113,7 @@ class TestEvaluationsEndpoint:
         """Backwards-compat: when system_prompt isn't passed, no field appears
         in the payload (old gateway builds keep working)."""
         with patch.object(client, "post", return_value=mock_evaluation_response) as mock_post:
-            client.evaluations.create(
-                model_identifier="gpt-4", vendor_identifier="openai"
-            )
+            client.evaluations.create(model_identifier="gpt-4", vendor_identifier="openai")
 
             request_data = mock_post.call_args[1]["data"]
             assert "system_prompt" not in request_data
