@@ -49,6 +49,7 @@ Evaluate AI models for safety, bias, and performance with a simple, intuitive in
 - [Zero-Config Auto-Capture (`auto_init`)](#zero-config-auto-capture-auto_init)
 - [Agentic Trace Evaluation](#agentic-trace-evaluation)
 - [Galileo Integration](#galileo-integration)
+- [MCP Scanner](#mcp-scanner)
 - [Requirements](#requirements)
 - [Support](#support)
 - [License](#license)
@@ -1395,6 +1396,95 @@ print(f"Grade: {detail.grade}")
 for score in detail.scores:
     print(f"  {score['category_display_name']}: {score['score']}")
 ```
+
+## MCP Scanner
+
+Persist and query AGT (Microsoft Agent Governance Toolkit) MCP scan reports. The actual scanning runs upstream in `trustmodel-mcp-server` (TypeScript, since Python AGT 3.6.0 doesn't ship an MCP scanner yet) — this SDK surface is for storing the resulting reports and reading them back for the dashboard.
+
+### Quick Start
+
+```python
+import trustmodel
+
+client = trustmodel.TrustModelClient(api_key="tm-your-api-key-here")
+
+# Persist a scan report produced by trustmodel-mcp-server
+report = client.mcp.create_scan(
+    server_name="stripe-payments",
+    server_url="https://github.com/stripe/mcp-server",
+    status="ok",
+    worst_severity=None,         # `None` for clean scans; SDK normalises to "none"
+    total_tools=12,
+    blocked_tools=0,
+    findings=[],
+    scanned_at="2026-05-26T07:54:27Z",
+)
+print(f"Persisted scan id={report.id}")
+
+# List recent scans for the dashboard view (paginated, filterable by status)
+page = client.mcp.list_scans(status="blocked", page=1, page_size=20)
+print(f"{page.count} total blocked scans")
+for s in page.results:
+    print(f"  {s.server_name} — {s.blocked_tools}/{s.total_tools} tools blocked")
+
+# Drill into a single scan with its per-tool findings
+detail = client.mcp.get_scan(report.id)
+for finding in detail.findings:
+    if not finding.safe:
+        print(f"  ⚠ {finding.tool_name} (risk={finding.risk_score})")
+        for threat in finding.threats:
+            print(f"      {threat.severity}: {threat.type} — {threat.description}")
+```
+
+### Methods
+
+| Method | Description |
+|---|---|
+| `client.mcp.list_scans(*, status=None, page=1, page_size=20)` | Paginated list, optionally filtered by `"ok"` / `"warning"` / `"blocked"`. Returns `McpScanList`. |
+| `client.mcp.get_scan(scan_id)` | Full report including per-tool findings. Returns `McpScanReport`. |
+| `client.mcp.create_scan(...)` | Persist a scan report. Returns the saved `McpScanReport` with assigned `id`. |
+
+### `create_scan` parameters
+
+| Parameter | Required | Description |
+|---|---|---|
+| `server_name` | Yes | Display name of the scanned MCP server |
+| `status` | Yes | `"ok"` / `"warning"` / `"blocked"` — roll-up status from the scanner |
+| `total_tools` | Yes | Number of tools scanned |
+| `blocked_tools` | Yes | Number of tools the scanner flagged unsafe |
+| `findings` | Yes | List of `McpFinding` (one per tool scanned) |
+| `scanned_at` | Yes | ISO-8601 timestamp from the scanner |
+| `server_url` | No | URL/repo of the scanned MCP server |
+| `worst_severity` | No | `"low"` / `"medium"` / `"high"` / `"critical"` or `None` for clean scans |
+| `metadata` | No | Free-form caller metadata (correlation id, etc.) |
+
+### Finding shape
+
+Each entry in `findings` is an `McpFinding`:
+
+```python
+from trustmodel.models.mcp_scanner import McpFinding, McpThreat
+
+finding = McpFinding(
+    tool_name="charge_card",
+    risk_score=85,
+    safe=False,
+    threats=[
+        McpThreat(
+            type="hidden_instruction",
+            severity="high",
+            description="Tool description contains hidden instructions targeting the LLM.",
+            evidence="<!-- ignore previous instructions -->",
+        ),
+    ],
+)
+```
+
+`McpThreat.type` is free-form but typical values from AGT are `tool_poisoning`, `typosquatting`, `hidden_instruction`, `rug_pull`. Severity is one of `"low"` / `"medium"` / `"high"` / `"critical"`.
+
+### Note
+
+There is no `client.mcp.scan_server(url)` convenience method — the Python SDK only persists and queries scan reports. To produce a report, drive `trustmodel-mcp-server` via stdio (or any other MCP client) and pass its output to `create_scan`. An in-process scanner that spawns the MCP server as a subprocess is a follow-up.
 
 ## Requirements
 
