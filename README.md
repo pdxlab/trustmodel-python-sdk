@@ -30,6 +30,7 @@ Evaluate AI models for safety, bias, and performance with a simple, intuitive in
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
 - [Authentication](#authentication)
+- [Connectivity Modes](#connectivity-modes)
 - [Evaluation Modes](#evaluation-modes)
   - [Getting Available Vendors](#getting-available-vendors)
   - [Getting Available Models](#getting-available-models)
@@ -155,6 +156,65 @@ import trustmodel
 api_key = os.getenv("TRUSTMODEL_API_KEY")
 client = trustmodel.TrustModelClient(api_key=api_key)
 ```
+
+## Connectivity Modes
+
+The SDK supports five connectivity topologies for reaching the TrustModel control plane. Pick by your egress posture, data-residency rules, and compliance regime. Full reference at [trustmodel.ai/wiki/agp/connectivity](https://trustmodel.ai/wiki/agp/connectivity).
+
+| Mode | Status | Customer footprint | When to pick |
+|------|--------|--------------------|--------------|
+| **1 · Direct** | Live (default) | None | Laptops, demos, SaaS-friendly mid-market |
+| **2 · Customer proxy** | Live | Allowlist entry | Corporate egress proxy mandate |
+| **3 · TrustModel Edge** | Live (v0.1.0) | Helm chart in customer K8s | F500, banks, healthcare, KPMG-style — decisions stay in-VPC |
+| **4 · Cloud-native private endpoint** | Deferred | PrivateLink / PSC / Private Endpoint | Compliance-driven without K8s footprint — talk to sales |
+| **5 · Fully self-hosted AGP** | Deferred | Full AGP stack | Air-gapped / classified / sovereign cloud — talk to sales |
+
+### Mode selection
+
+The client is identical across modes; only the `base_url` (and in Mode 2, the `HTTPS_PROXY` env var) changes.
+
+```python
+import trustmodel
+
+# Mode 1 — Direct (default)
+client = trustmodel.TrustModelClient(api_key="tm-...")
+
+# Mode 2 — Customer proxy
+# Set HTTPS_PROXY in the environment; SDK respects the standard env var.
+# export HTTPS_PROXY=https://corp-proxy.internal.example:8443
+client = trustmodel.TrustModelClient(api_key="tm-...")
+
+# Mode 3 — TrustModel Edge (in-VPC)
+# Helm install:
+#   helm install trustmodel-edge oci://ghcr.io/pdxlab/charts/trustmodel-edge \
+#     --version 0.1.0 --set tenant=acme --set bootstrapToken=tm-bs-...
+client = trustmodel.TrustModelClient(
+    api_key="tm-...",
+    base_url="http://trustmodel-edge.default.svc.cluster.local:8080",
+)
+
+# Mode 4 — Cloud-native private endpoint
+client = trustmodel.TrustModelClient(
+    api_key="tm-...",
+    base_url="https://trustmodel.privatelink.acme.example",
+)
+
+# Mode 5 — Fully self-hosted AGP
+client = trustmodel.TrustModelClient(
+    api_key="tm-...",
+    base_url="https://agp.internal.acme.example",
+)
+```
+
+### Decision tree — pick your mode in 5 questions
+
+1. **Air-gapped or classified network?** → Mode 5 (Self-hosted).
+2. **Hard rule that decision payloads must never leave your VPC?** → Mode 3 (Edge) if K8s is available; else Mode 4.
+3. **Data-residency rule (EU AI Act, KPMG-style independence)?** → Mode 3 (Edge) if K8s is available; else Mode 4.
+4. **Egress restricted to an allowlisted corporate proxy?** → Mode 2 (Proxy).
+5. **None of the above?** → Mode 1 (Direct).
+
+See the [one-pager PDF](https://trustmodel.ai/connectivity.pdf) for the full matrix, sized for an email attachment.
 
 ## Evaluation Modes
 
