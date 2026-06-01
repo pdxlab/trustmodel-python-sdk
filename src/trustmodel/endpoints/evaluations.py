@@ -379,9 +379,9 @@ class EvaluationsEndpoint:
             ['V07', 'V11']
         """
         try:
-            from agent_compliance import (
-                PromptDefenseEvaluator as _AgtPromptDefense,  # type: ignore[import-not-found]
-            )
+            import agent_compliance  # type: ignore[import-not-found]
+
+            _AgtPromptDefense = agent_compliance.PromptDefenseEvaluator
         except ImportError as exc:
             raise AGTUnavailable(
                 "agent-governance-toolkit is not installed. "
