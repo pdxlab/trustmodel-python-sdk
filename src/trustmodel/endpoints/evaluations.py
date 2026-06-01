@@ -379,8 +379,8 @@ class EvaluationsEndpoint:
             ['V07', 'V11']
         """
         try:
-            from agent_compliance import (  # type: ignore[import-not-found]
-                PromptDefenseEvaluator as _AgtPromptDefense,
+            from agent_compliance import (
+                PromptDefenseEvaluator as _AgtPromptDefense,  # type: ignore[import-not-found]
             )
         except ImportError as exc:
             raise AGTUnavailable(
