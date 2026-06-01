@@ -20,6 +20,7 @@ from .endpoints.credits import CreditsEndpoint
 from .endpoints.evaluations import EvaluationsEndpoint
 from .endpoints.frameworks import FrameworksEndpoint
 from .endpoints.galileo import GalileoEndpoint
+from .endpoints.mcp_scanner import McpScannerEndpoint
 from .endpoints.models import ModelsEndpoint
 from .exceptions import (
     APIError,
@@ -122,6 +123,11 @@ class TrustModelClient:
         self.agentic = AgenticEndpoint(self)
         self.galileo = GalileoEndpoint(self)
         self.frameworks = FrameworksEndpoint(self)
+        # MCP Scanner (TRUS-847): CRUD over AGT scan reports produced by
+        # trustmodel-mcp-server and persisted by the aurora-gateway
+        # `mcp_scanner` app. Not gated behind an extra — pure HTTP, no
+        # local AGT import needed.
+        self.mcp = McpScannerEndpoint(self)
 
     def _request(
         self,
