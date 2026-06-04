@@ -214,3 +214,6 @@ __marimo__/
 
 # Claude Code development instructions (sensitive)
 CLAUDE.md
+
+# smoke-test venv
+.smoke/
