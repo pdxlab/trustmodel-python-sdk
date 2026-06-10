@@ -29,7 +29,9 @@ from .exceptions import (
     InsufficientCreditsError,
     RateLimitError,
     TrustModelError,
+    ValidationError,
 )
+from .oauth.auth import OAuthClientCredentials
 from .utils.validation import validate_api_key
 from .utils.version import get_user_agent, get_version
 
@@ -49,8 +51,22 @@ class TrustModelClient:
     This client provides access to all TrustModel SDK endpoints for evaluating
     AI models and retrieving results.
 
+    Authentication is selected by which credential you pass:
+
+    * Static API key — pass ``api_key`` (the default, unchanged behaviour).
+    * OAuth 2.1 — pass an ``auth`` provider (e.g. ``OAuthClientCredentials``),
+      or use :meth:`from_oauth_client_credentials`. The provider supplies a
+      fresh ``Authorization: Bearer <token>`` header per request and refreshes
+      tokens transparently. Its ``base_url`` becomes the client's base URL
+      unless one is given explicitly.
+
+    Exactly one of ``api_key`` / ``auth`` must be supplied.
+
     Args:
-        api_key: Your TrustModel API key (starts with 'tm-')
+        api_key: Your TrustModel API key (starts with 'tm-'). Mutually
+            exclusive with ``auth``.
+        auth: An OAuth auth provider (e.g. ``OAuthClientCredentials``).
+            Mutually exclusive with ``api_key``.
         base_url: Base URL for the TrustModel API. Takes precedence over ``environment``.
         environment: Environment name ('local', 'qa', 'production'). Ignored if ``base_url`` is provided.
             Defaults to 'production'.
@@ -61,25 +77,46 @@ class TrustModelClient:
         >>> import trustmodel
         >>> client = trustmodel.TrustModelClient(api_key="tm-your_key_here")
         >>> client = trustmodel.TrustModelClient(api_key="tm-your_key_here", environment="qa")
+        >>> # OAuth 2.1 client-credentials:
+        >>> from trustmodel.oauth import OAuthClientCredentials, Scopes
+        >>> auth = OAuthClientCredentials(
+        ...     client_id="abc", client_secret="shh",
+        ...     base_url="https://api.trustmodel.ai",
+        ...     scopes=[Scopes.TRUSTSCORE_READ],
+        ... )
+        >>> client = trustmodel.TrustModelClient(auth=auth)
     """
 
     def __init__(
         self,
-        api_key: str,
+        api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         environment: str = "production",
         timeout: int = 60,
         max_retries: int = 3,
         user_agent: Optional[str] = None,
+        auth: Optional[OAuthClientCredentials] = None,
     ) -> None:
-        # Validate API key
-        validate_api_key(api_key)
+        # Select auth mode: exactly one of api_key / auth.
+        if api_key is not None and auth is not None:
+            raise ValidationError("Provide either api_key or auth, not both")
+        if api_key is None and auth is None:
+            raise ValidationError("An api_key or an OAuth auth provider is required")
 
-        self._api_key = api_key
+        self._auth = auth
+        if auth is None:
+            # Static API key auth (unchanged behaviour).
+            assert api_key is not None  # narrowed by the checks above
+            validate_api_key(api_key)
+            self._api_key: Optional[str] = api_key
+        else:
+            self._api_key = None
 
-        # Resolve base URL: explicit base_url takes precedence over environment
+        # Resolve base URL: explicit base_url > auth provider's base_url > environment
         if base_url:
             self._base_url = base_url.rstrip("/")
+        elif auth is not None:
+            self._base_url = auth.base_url
         else:
             if environment not in ENVIRONMENT_URLS:
                 raise ValueError(
@@ -103,16 +140,19 @@ class TrustModelClient:
         self._session.mount("http://", adapter)
         self._session.mount("https://", adapter)
 
-        # Set default headers
+        # Set default headers. For static API-key auth the Authorization
+        # header is set once here; for OAuth it is injected per-request in
+        # ``_request`` so the (possibly refreshed) token is always current.
         self._session.headers.update(
             {
-                "Authorization": f"Bearer {self._api_key}",
                 "Content-Type": "application/json",
                 "User-Agent": get_user_agent(user_agent),
                 "Accept": "application/json",
                 "X-SDK-Version": get_version(),
             }
         )
+        if self._api_key is not None:
+            self._session.headers["Authorization"] = f"Bearer {self._api_key}"
 
         # Initialize endpoint handlers
         self.models = ModelsEndpoint(self)
@@ -128,6 +168,63 @@ class TrustModelClient:
         # `mcp_scanner` app. Not gated behind an extra — pure HTTP, no
         # local AGT import needed.
         self.mcp = McpScannerEndpoint(self)
+
+    @classmethod
+    def from_oauth_client_credentials(
+        cls,
+        client_id: str,
+        client_secret: str,
+        base_url: str,
+        scopes: Optional[list] = None,
+        resource: Optional[str] = None,
+        timeout: int = 60,
+        max_retries: int = 3,
+        user_agent: Optional[str] = None,
+    ) -> TrustModelClient:
+        """Build a client authenticated via the OAuth 2.1 client-credentials grant.
+
+        Convenience wrapper around constructing an
+        :class:`~trustmodel.oauth.OAuthClientCredentials` provider and
+        passing it as ``auth``.
+
+        Args:
+            client_id: OAuth client id issued by the TrustModel provider.
+            client_secret: OAuth client secret.
+            base_url: API root, e.g. ``https://api.trustmodel.ai``.
+            scopes: Optional list of requested scopes (see ``Scopes``).
+            resource: Optional RFC 8707 resource indicator.
+            timeout: Request timeout in seconds.
+            max_retries: Maximum number of retry attempts.
+            user_agent: Optional custom User-Agent prefix.
+
+        Returns:
+            A configured :class:`TrustModelClient`.
+
+        Example:
+            >>> from trustmodel import TrustModelClient
+            >>> from trustmodel.oauth import Scopes
+            >>> client = TrustModelClient.from_oauth_client_credentials(
+            ...     client_id="abc",
+            ...     client_secret="shh",
+            ...     base_url="https://api.trustmodel.ai",
+            ...     scopes=[Scopes.TRUSTSCORE_READ, Scopes.EVALUATE_RUN],
+            ... )
+        """
+        auth = OAuthClientCredentials(
+            client_id=client_id,
+            client_secret=client_secret,
+            base_url=base_url,
+            scopes=scopes,
+            resource=resource,
+            timeout=timeout,
+        )
+        return cls(
+            auth=auth,
+            base_url=base_url,
+            timeout=timeout,
+            max_retries=max_retries,
+            user_agent=user_agent,
+        )
 
     def _request(
         self,
@@ -155,6 +252,12 @@ class TrustModelClient:
 
         logger.debug(f"Making {method} request to {url}")
 
+        # For OAuth auth, attach a fresh bearer token per request. The
+        # provider returns a cached token and only re-fetches near expiry.
+        headers: Optional[Dict[str, str]] = None
+        if self._auth is not None:
+            headers = {"Authorization": self._auth.authorization_header()}
+
         try:
             response = self._session.request(
                 method=method,
@@ -162,6 +265,7 @@ class TrustModelClient:
                 json=data,
                 params=params,
                 timeout=self._timeout,
+                headers=headers,
             )
         except requests.exceptions.Timeout as e:
             raise TrustModelError("Request timed out") from e
