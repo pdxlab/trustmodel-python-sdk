@@ -24,6 +24,13 @@ from .exceptions import (
     TrustModelError,
     ValidationError,
 )
+from .oauth import (
+    OAuthClientCredentials,
+    PKCEAuthorizationCode,
+    PKCEChallenge,
+    Scopes,
+    generate_pkce_pair,
+)
 
 try:
     __version__ = version("trustmodel")
@@ -50,6 +57,11 @@ __all__ = [
     "ValidationError",
     "InsufficientCreditsError",
     "ConnectionValidationError",
+    "OAuthClientCredentials",
+    "PKCEAuthorizationCode",
+    "PKCEChallenge",
+    "generate_pkce_pair",
+    "Scopes",
 ]
 if _HAS_TELEMETRY:
     __all__.append("auto_init")

@@ -35,6 +35,7 @@ from .galileo import (
     GalileoProject,
 )
 from .models import APIKeySource, Model
+from .oauth import TokenResponse
 
 __all__ = [
     "AgenticEvaluation",
@@ -63,4 +64,5 @@ __all__ = [
     "ModelRun",
     "ModelRunStatus",
     "CrossModelSummary",
+    "TokenResponse",
 ]

@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 ## [Unreleased]
 
 ### Added
+- OAuth 2.1 client support (TRUS-1187, EPIC TRUS-1183 Connected Apps):
+  - `OAuthClientCredentials` auth provider — fetches, caches, and transparently
+    refreshes access tokens via the `client_credentials` grant.
+  - `TrustModelClient(auth=...)` and `TrustModelClient.from_oauth_client_credentials(...)`.
+  - `PKCEAuthorizationCode` helpers for interactive apps: authorization-URL
+    builder, `exchange_code()`, and `refresh()` (S256 PKCE).
+  - `generate_pkce_pair()` and `Scopes` constants for the full scope taxonomy.
+  - `TokenResponse` model.
 - Dynamic version management using package metadata
 - Version utilities module with deprecation warnings
 - Automatic User-Agent generation with dynamic version

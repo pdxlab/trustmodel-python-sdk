@@ -157,6 +157,65 @@ api_key = os.getenv("TRUSTMODEL_API_KEY")
 client = trustmodel.TrustModelClient(api_key=api_key)
 ```
 
+### OAuth 2.1 (Connected Apps)
+
+For server-to-server integrations and third-party apps, the client also
+supports OAuth 2.1 against the TrustModel Connected Apps provider. Pass an
+auth provider instead of an `api_key` — the client fetches an access token,
+caches it, and refreshes it transparently. Use the `Scopes` constants for
+autocomplete and to avoid typos.
+
+**Client-credentials (machine-to-machine):**
+
+```python
+from trustmodel import TrustModelClient
+from trustmodel.oauth import OAuthClientCredentials, Scopes
+
+# Option A: convenience constructor
+client = TrustModelClient.from_oauth_client_credentials(
+    client_id="your-client-id",
+    client_secret="your-client-secret",
+    base_url="https://api.trustmodel.ai",
+    scopes=[Scopes.TRUSTSCORE_READ, Scopes.EVALUATE_RUN],
+)
+
+# Option B: pass an auth provider explicitly
+auth = OAuthClientCredentials(
+    client_id="your-client-id",
+    client_secret="your-client-secret",
+    base_url="https://api.trustmodel.ai",
+    scopes=[Scopes.TRUSTSCORE_READ],
+)
+client = TrustModelClient(auth=auth)
+```
+
+**Authorization Code + PKCE (interactive apps):**
+
+```python
+from trustmodel import TrustModelClient
+from trustmodel.oauth import PKCEAuthorizationCode, Scopes
+
+flow = PKCEAuthorizationCode(
+    client_id="your-public-client-id",
+    base_url="https://api.trustmodel.ai",
+    redirect_uri="https://yourapp.example.com/callback",
+)
+
+# 1. Send the user's browser to the authorization URL.
+authz = flow.create_authorization_url(scopes=[Scopes.TRUSTSCORE_READ])
+print(authz["authorization_url"])
+#    Persist authz["code_verifier"] and authz["state"] until the redirect returns.
+
+# 2. Exchange the returned ?code=... for tokens.
+token = flow.exchange_code(code="<code-from-redirect>", code_verifier=authz["code_verifier"])
+
+# 3. Later, refresh the access token (the refresh token is rotated each time).
+token = flow.refresh(refresh_token=token.refresh_token)
+```
+
+`api_key` and `auth` are mutually exclusive. Existing `api_key` usage is
+unchanged.
+
 ## Evaluation Modes
 
 TrustModel supports three ways to evaluate AI models:
