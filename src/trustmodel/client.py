@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import Any, Dict, Optional
 from urllib.parse import urljoin
 
@@ -20,6 +21,7 @@ from .endpoints.credits import CreditsEndpoint
 from .endpoints.evaluations import EvaluationsEndpoint
 from .endpoints.frameworks import FrameworksEndpoint
 from .endpoints.galileo import GalileoEndpoint
+from .endpoints.guardrails import GuardrailsEndpoint
 from .endpoints.mcp_scanner import McpScannerEndpoint
 from .endpoints.models import ModelsEndpoint
 from .exceptions import (
@@ -43,6 +45,16 @@ ENVIRONMENT_URLS = {
     "production": "https://api.trustmodel.ai",
 }
 
+# Environment variable that populates ``edge_url`` when the constructor
+# arg is not provided. Namespaced — generic ``EDGE_URL`` would collide
+# with too many other tools in customer environments.
+EDGE_URL_ENV_VAR = "TRUSTMODEL_EDGE_URL"
+
+# Valid values for ``fail_mode``. ``"closed"`` is the default — policy
+# enforcement should fail safe. ``"open"`` is opt-in for customers who
+# would rather take the action than block on Edge unavailability.
+VALID_FAIL_MODES = ("closed", "open")
+
 
 class TrustModelClient:
     """
@@ -64,7 +76,10 @@ class TrustModelClient:
 
     Args:
         api_key: Your TrustModel API key (starts with 'tm-'). Mutually
-            exclusive with ``auth``.
+            exclusive with ``auth``. Pass ``None`` only when you intend to
+            call ``client.guardrails.decide()`` with an Edge sidecar
+            exclusively (and never want a SaaS fallback), or when using
+            OAuth ``auth=`` for the SaaS path instead.
         auth: An OAuth auth provider (e.g. ``OAuthClientCredentials``).
             Mutually exclusive with ``api_key``.
         base_url: Base URL for the TrustModel API. Takes precedence over ``environment``.
@@ -72,6 +87,20 @@ class TrustModelClient:
             Defaults to 'production'.
         timeout: Request timeout in seconds (default: 60)
         max_retries: Maximum number of retry attempts (default: 3)
+        edge_url: Optional TrustModel Edge sidecar URL (e.g.
+            ``"http://localhost:8080"`` or
+            ``"http://trustmodel-edge.default.svc.cluster.local:8080"``).
+            When set, ``client.guardrails.decide()`` calls Edge first and
+            falls back to Aurora on transport failure. Reads
+            ``TRUSTMODEL_EDGE_URL`` from the environment when this arg is
+            not provided. Pass an empty string to explicitly disable Edge.
+        fail_mode: Behavior when Edge is unreachable AND no Aurora
+            fallback is available. ``"closed"`` (default) raises
+            :class:`~trustmodel.exceptions.EdgeUnreachableError`.
+            ``"open"`` returns a synthetic
+            ``Decision(verdict="allow", rule_id="fail_open", ...)``.
+            Policy enforcement should fail safe by default — flip to
+            ``"open"`` only when availability outranks correctness.
 
     Example:
         >>> import trustmodel
@@ -85,6 +114,14 @@ class TrustModelClient:
         ...     scopes=[Scopes.TRUSTSCORE_READ],
         ... )
         >>> client = trustmodel.TrustModelClient(auth=auth)
+        >>> # Runtime enforcement against an Edge sidecar (Aurora fallback):
+        >>> client = trustmodel.TrustModelClient(
+        ...     api_key="tm-your_key_here",
+        ...     edge_url="http://localhost:8080",
+        ... )
+        >>> decision = client.guardrails.decide(
+        ...     tool="email.send", args={"to": "x@y.z"},
+        ... )
     """
 
     def __init__(
@@ -96,21 +133,22 @@ class TrustModelClient:
         max_retries: int = 3,
         user_agent: Optional[str] = None,
         auth: Optional[OAuthClientCredentials] = None,
+        edge_url: Optional[str] = None,
+        fail_mode: str = "closed",
     ) -> None:
-        # Select auth mode: exactly one of api_key / auth.
+        # api_key and auth are mutually exclusive. Either / both / neither
+        # may be combined with edge_url (the at-least-one check happens
+        # below after edge_url is resolved).
         if api_key is not None and auth is not None:
             raise ValidationError("Provide either api_key or auth, not both")
-        if api_key is None and auth is None:
-            raise ValidationError("An api_key or an OAuth auth provider is required")
+
+        # Validate api_key when provided. Edge-only and OAuth-only
+        # configurations have no api_key to validate.
+        if api_key is not None:
+            validate_api_key(api_key)
 
         self._auth = auth
-        if auth is None:
-            # Static API key auth (unchanged behaviour).
-            assert api_key is not None  # narrowed by the checks above
-            validate_api_key(api_key)
-            self._api_key: Optional[str] = api_key
-        else:
-            self._api_key = None
+        self._api_key: Optional[str] = api_key
 
         # Resolve base URL: explicit base_url > auth provider's base_url > environment
         if base_url:
@@ -125,6 +163,31 @@ class TrustModelClient:
                 )
             self._base_url = ENVIRONMENT_URLS[environment]
         self._timeout = timeout
+
+        # Edge URL — explicit arg wins; otherwise consult env var. Empty
+        # string is "explicitly disabled" so callers can suppress an
+        # env-injected value without unsetting it globally.
+        if edge_url is None:
+            edge_url = os.environ.get(EDGE_URL_ENV_VAR, "")
+        self.edge_url: Optional[str] = edge_url.rstrip("/") if edge_url else None
+
+        if fail_mode not in VALID_FAIL_MODES:
+            raise ValueError(
+                f"Invalid fail_mode '{fail_mode}'. "
+                f"Must be one of: {', '.join(VALID_FAIL_MODES)}"
+            )
+        self.fail_mode = fail_mode
+
+        # At least one of (api_key, auth, edge_url) must be present,
+        # otherwise there is nothing for guardrails.decide() to call.
+        # Other endpoints (evaluations, agentic, …) require api_key OR
+        # auth, but that's caught at request time by Aurora returning 401.
+        # The decide() path needs an earlier signal.
+        if self._api_key is None and self._auth is None and not self.edge_url:
+            raise ValidationError(
+                "TrustModelClient needs api_key, OAuth auth, or edge_url "
+                "(or the TRUSTMODEL_EDGE_URL env var)"
+            )
 
         # Set up session with retries
         self._session = requests.Session()
@@ -143,6 +206,8 @@ class TrustModelClient:
         # Set default headers. For static API-key auth the Authorization
         # header is set once here; for OAuth it is injected per-request in
         # ``_request`` so the (possibly refreshed) token is always current.
+        # Edge-only configurations have api_key=None — the EdgeTransport
+        # must not piggyback on a stray Bearer header meant for Aurora.
         self._session.headers.update(
             {
                 "Content-Type": "application/json",
@@ -163,6 +228,9 @@ class TrustModelClient:
         self.agentic = AgenticEndpoint(self)
         self.galileo = GalileoEndpoint(self)
         self.frameworks = FrameworksEndpoint(self)
+        # Runtime guardrails (P4 / v2.3.0). Edge primary with Aurora
+        # fallback — see ``client.guardrails.decide()``.
+        self.guardrails = GuardrailsEndpoint(self)
         # MCP Scanner (TRUS-847): CRUD over AGT scan reports produced by
         # trustmodel-mcp-server and persisted by the aurora-gateway
         # `mcp_scanner` app. Not gated behind an extra — pure HTTP, no

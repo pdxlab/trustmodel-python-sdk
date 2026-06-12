@@ -1,0 +1,313 @@
+"""Runtime guardrails — ``client.guardrails.decide()``.
+
+The canonical customer integration path:
+
+    decision = client.guardrails.decide(
+        tool="email.send",
+        args={"to": "user@example.com", "body": "..."},
+        subject="user-123",
+        agent_id="my-agent",
+    )
+
+Routes to Edge first (``POST {edge_url}/v1/decide``) and falls back to
+Aurora (``POST {base_url}/api/v1/guardrails/check``) on transport
+failure. The customer never sees the routing — :class:`Decision` is the
+same shape from either source.
+
+See :mod:`trustmodel.endpoints._runtime_transport` for the auth
+abstraction.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
+
+from ..exceptions import EdgeUnreachableError, ValidationError
+from ..models.guardrails import Decision
+from ._runtime_transport import (
+    AuroraTransport,
+    EdgeTransport,
+    RuntimeTransport,
+    TransportError,
+)
+
+if TYPE_CHECKING:
+    from ..client import TrustModelClient
+
+logger = logging.getLogger(__name__)
+
+# Edge is in-cluster — short timeout. Aurora can be cross-region — keep
+# the client's default timeout (60s) on that path.
+_EDGE_TIMEOUT_SECONDS = 5.0
+
+_VALID_FAIL_MODES = ("closed", "open")
+
+
+class GuardrailsEndpoint:
+    """Runtime decide-API wrapper.
+
+    Instantiated as ``client.guardrails`` by :class:`TrustModelClient`.
+    Single public method: :meth:`decide`.
+    """
+
+    def __init__(self, client: "TrustModelClient") -> None:
+        self._client = client
+
+    def _edge_transport(self) -> Optional[RuntimeTransport]:
+        """Lazy edge transport.
+
+        Returns None when the client has no edge_url configured — that
+        signals "Aurora-only mode" and decide() skips the edge attempt
+        entirely.
+        """
+        edge_url = self._client.edge_url
+        if not edge_url:
+            return None
+        return EdgeTransport(edge_url, session=self._client._session)
+
+    def _aurora_transport(self) -> Optional[RuntimeTransport]:
+        """Lazy aurora transport. None when no api_key AND no OAuth auth
+        is configured. OAuth-authed clients (auth=OAuthClientCredentials)
+        have ``_api_key=None`` but still want the Aurora fallback path —
+        TRUS-840 Blockers A + B fix.
+
+        When OAuth auth is configured, the provider is handed to
+        ``AuroraTransport`` so each request gets a fresh bearer header
+        without touching the static session-default header (which the
+        api_key path uses).
+        """
+        if not (self._client._api_key or getattr(self._client, "_auth", None)):
+            return None
+        return AuroraTransport(
+            self._client._base_url,
+            session=self._client._session,
+            auth_provider=getattr(self._client, "_auth", None),
+        )
+
+    def decide(
+        self,
+        *,
+        tool: str,
+        args: Optional[Mapping[str, Any]] = None,
+        subject: Optional[str] = None,
+        subject_attrs: Optional[Mapping[str, Any]] = None,
+        agent_id: Optional[str] = None,
+        policy_name: str = "default",
+    ) -> Decision:
+        """Decide whether to allow / deny / redact a tool call.
+
+        Tries the Edge sidecar first when ``edge_url`` is configured on
+        the client. Falls back to Aurora ``/v1/guardrails/check`` on
+        transport failure (connect error, timeout, 5xx) when an API key
+        is available.
+
+        Args:
+            tool: Logical name of the action being requested
+                (e.g. ``"email.send"``). Sent verbatim to Edge as
+                ``tool``; translated to ``action_type`` for Aurora.
+            args: Tool arguments. Sent to Edge as ``args``; translated
+                to ``action_payload`` for Aurora. Defaults to ``{}``.
+            subject: Subject-of-decision identifier (the end user the
+                agent is acting on behalf of). Sent to Edge as
+                ``subject``; translated to ``subject_id`` for Aurora.
+            subject_attrs: Subject metadata (role, attributes). Sent to
+                Edge verbatim; **dropped for Aurora** (Aurora doesn't
+                accept it — a DEBUG log line records the drop).
+            agent_id: Agent identifier. Required by Aurora — when no
+                ``edge_url`` is configured and Aurora is the only path,
+                a missing ``agent_id`` raises
+                :class:`~trustmodel.exceptions.ValidationError`.
+                Optional for Edge.
+            policy_name: Aurora policy name to evaluate against
+                (default ``"default"``). Aurora-only — Edge serves one
+                policy per tenant and ignores this kwarg.
+
+        Returns:
+            A :class:`Decision` with the normalized verdict shape. Use
+            ``decision.applied_args(args)`` to produce a tool-safe
+            payload after a redact verdict.
+
+        Raises:
+            ValidationError: tool is empty / agent_id missing when
+                Aurora is the only path.
+            EdgeUnreachableError: Edge failed AND no Aurora fallback
+                available AND ``fail_mode == "closed"``.
+        """
+        if not tool:
+            raise ValidationError("guardrails.decide(): `tool` is required")
+
+        args_dict: Dict[str, Any] = dict(args) if args is not None else {}
+        edge = self._edge_transport()
+        aurora = self._aurora_transport()
+
+        if edge is None and aurora is None:
+            # Should have been caught at TrustModelClient construction.
+            # Re-check here so a runtime mutation of the client's url /
+            # api_key still surfaces a clean error.
+            raise ValidationError(
+                "guardrails.decide() needs either edge_url or api_key on the client"
+            )
+
+        # ── Edge primary ────────────────────────────────────────────
+        last_edge_error: Optional[BaseException] = None
+        if edge is not None:
+            try:
+                body = _build_edge_body(
+                    tool=tool,
+                    args=args_dict,
+                    subject=subject,
+                    subject_attrs=dict(subject_attrs) if subject_attrs else None,
+                    agent_id=agent_id,
+                )
+                raw = edge.post("/v1/decide", body, timeout=_EDGE_TIMEOUT_SECONDS)
+                return _decision_from_edge(raw)
+            except TransportError as exc:
+                logger.info(
+                    "trustmodel.guardrails.edge_failed",
+                    extra={
+                        "reason": str(exc),
+                        "status_code": exc.status_code,
+                        "fallback_available": aurora is not None,
+                    },
+                )
+                last_edge_error = exc
+
+        # ── Aurora fallback ─────────────────────────────────────────
+        if aurora is not None:
+            if not agent_id:
+                raise ValidationError(
+                    "guardrails.decide(): `agent_id` is required when calling "
+                    "Aurora /v1/guardrails/check (Edge accepts it as optional)"
+                )
+            if subject_attrs is not None:
+                logger.debug(
+                    "trustmodel.guardrails.aurora_dropping_subject_attrs",
+                    extra={"reason": "Aurora /v1/guardrails/check does not accept subject_attrs"},
+                )
+            body = _build_aurora_body(
+                tool=tool,
+                args=args_dict,
+                subject=subject,
+                agent_id=agent_id,
+                policy_name=policy_name,
+            )
+            raw = aurora.post("/api/v1/guardrails/check", body, timeout=self._client._timeout)
+            return _decision_from_aurora(raw)
+
+        # ── Neither succeeded: fail_mode decides ────────────────────
+        if self._client.fail_mode == "open":
+            logger.warning(
+                "trustmodel.guardrails.fail_open",
+                extra={"last_error": str(last_edge_error) if last_edge_error else None},
+            )
+            return Decision(
+                verdict="allow",
+                rule_id="fail_open",
+                reason=(
+                    "Edge unreachable and fail_mode=open"
+                    + (f": {last_edge_error}" if last_edge_error else "")
+                ),
+                source="edge",
+                stale=True,
+            )
+        raise EdgeUnreachableError(
+            (
+                "Edge unreachable and no Aurora fallback configured "
+                "(fail_mode=closed)" + (f": {last_edge_error}" if last_edge_error else "")
+            ),
+            last_error=last_edge_error if isinstance(last_edge_error, Exception) else None,
+        )
+
+
+# ── body builders ─────────────────────────────────────────────────────
+
+
+def _build_edge_body(
+    *,
+    tool: str,
+    args: Dict[str, Any],
+    subject: Optional[str],
+    subject_attrs: Optional[Dict[str, Any]],
+    agent_id: Optional[str],
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {"tool": tool, "args": args}
+    if subject is not None:
+        body["subject"] = subject
+    if subject_attrs is not None:
+        body["subject_attrs"] = subject_attrs
+    if agent_id is not None:
+        body["agent_id"] = agent_id
+    return body
+
+
+def _build_aurora_body(
+    *,
+    tool: str,
+    args: Dict[str, Any],
+    subject: Optional[str],
+    agent_id: str,
+    policy_name: str,
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {
+        "agent_id": agent_id,
+        "action_type": tool,
+        "action_payload": args,
+        "policy_name": policy_name,
+    }
+    if subject is not None:
+        body["subject_id"] = subject
+    return body
+
+
+# ── response normalizers ──────────────────────────────────────────────
+
+
+def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
+    redactions = raw.get("redactions") or []
+    if not isinstance(redactions, list):
+        redactions = []
+    framework_tags = raw.get("matched_framework_tags") or []
+    if not isinstance(framework_tags, list):
+        framework_tags = []
+    return Decision(
+        verdict=str(raw.get("verdict", "")),
+        rule_id=str(raw.get("rule_id", "") or ""),
+        reason=str(raw.get("reason", "") or ""),
+        redactions=[str(p) for p in redactions],
+        matched_framework_tags=[str(t) for t in framework_tags],
+        latency_ms=float(raw.get("latency_ms", 0.0) or 0.0),
+        policy_id=raw.get("policy_id") or None,
+        policy_version=raw.get("policy_version") or None,
+        trust_score=None,
+        stale=bool(raw.get("stale", False)),
+        source="edge",
+    )
+
+
+def _decision_from_aurora(raw: Dict[str, Any]) -> Decision:
+    evidence = raw.get("evidence") or {}
+    if not isinstance(evidence, dict):
+        evidence = {}
+    redactions_raw = evidence.get("redactions") or []
+    redactions: List[str] = (
+        [str(p) for p in redactions_raw] if isinstance(redactions_raw, list) else []
+    )
+    policy_id = raw.get("policy_id") or None
+    if isinstance(policy_id, str) and policy_id.strip() == "":
+        policy_id = None
+    trust_score = raw.get("trust_score")
+    trust_score_int = int(trust_score) if isinstance(trust_score, (int, float)) else None
+    return Decision(
+        verdict=str(raw.get("decision", "")),
+        rule_id=str(evidence.get("rule_id", "") or ""),
+        reason=str(raw.get("reason", "") or ""),
+        redactions=redactions,
+        matched_framework_tags=[],
+        latency_ms=float(raw.get("latency_ms", 0.0) or 0.0),
+        policy_id=policy_id,
+        policy_version=None,
+        trust_score=trust_score_int,
+        stale=False,
+        source="aurora",
+    )

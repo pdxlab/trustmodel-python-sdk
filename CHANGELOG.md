@@ -5,7 +5,44 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [Unreleased]
+## [2.3.0]
+
+### Added
+- **Runtime guardrails — `client.guardrails.decide()`**. Canonical
+  runtime entry point for agent tool-call enforcement. Routes to
+  TrustModel Edge (`POST {edge_url}/v1/decide`) primary, with Aurora
+  (`POST {base_url}/api/v1/guardrails/check`) as transport-failure
+  fallback. Returns a normalized `Decision` object regardless of
+  which transport answered.
+- **`Decision` dataclass** with `verdict`, `rule_id`, `reason`,
+  `redactions`, `matched_framework_tags`, `latency_ms`, `policy_id`,
+  `policy_version`, `trust_score`, `stale`, and `source` fields.
+- **`Decision.applied_args(args)`** helper that produces a deep-copied
+  tool payload with `redactions` JSON paths set to `None`. Use after
+  a `verdict == "redact"` decision.
+- **`TrustModelClient(edge_url=..., fail_mode=...)`** constructor
+  params. `edge_url` reads from `TRUSTMODEL_EDGE_URL` environment
+  variable when not explicit. `fail_mode` defaults to `"closed"`
+  (fail safe); set `"open"` to opt into a synthetic allow when Edge
+  is unreachable and no Aurora fallback is configured.
+- **`EdgeUnreachableError`** exception raised when Edge fails and
+  `fail_mode="closed"` is set without an Aurora fallback.
+- **`RuntimeTransport` abstraction** (internal — `trustmodel.endpoints
+  ._runtime_transport`) so future Edge auth (SVID, JWT, mTLS, service
+  tokens) plugs in without changing the public SDK API.
+- New example: `examples/guardrails_decide.py`.
+- New README section: "Runtime Guardrails".
+
+### Changed
+- `TrustModelClient.api_key` is now optional. A client constructed
+  without an API key is valid as long as `edge_url` is configured
+  (Edge-only / in-VPC mode). Backwards compatible: existing callers
+  pass an API key and see no behavior change.
+- `Authorization: Bearer <api_key>` is only attached to the shared
+  session when `api_key` is configured. Edge-only clients don't send
+  a stray Bearer header on their Edge calls.
+
+## [Unreleased — pre-2.3.0 backlog]
 
 ### Added
 - OAuth 2.1 client support (TRUS-1187, EPIC TRUS-1183 Connected Apps):

@@ -19,11 +19,13 @@ from .exceptions import (
     APIError,
     AuthenticationError,
     ConnectionValidationError,
+    EdgeUnreachableError,
     InsufficientCreditsError,
     RateLimitError,
     TrustModelError,
     ValidationError,
 )
+from .models.guardrails import Decision
 from .oauth import (
     OAuthClientCredentials,
     PKCEAuthorizationCode,
@@ -57,6 +59,8 @@ __all__ = [
     "ValidationError",
     "InsufficientCreditsError",
     "ConnectionValidationError",
+    "EdgeUnreachableError",
+    "Decision",
     "OAuthClientCredentials",
     "PKCEAuthorizationCode",
     "PKCEChallenge",

@@ -1545,6 +1545,105 @@ finding = McpFinding(
 
 There is no `client.mcp.scan_server(url)` convenience method — the Python SDK only persists and queries scan reports. To produce a report, drive `trustmodel-mcp-server` via stdio (or any other MCP client) and pass its output to `create_scan`. An in-process scanner that spawns the MCP server as a subprocess is a follow-up.
 
+## Runtime Guardrails (v2.3.0+)
+
+`client.guardrails.decide(...)` is the canonical runtime path: ask the AGP policy engine whether an agent's tool call should be allowed, denied, or redacted **before** the call happens.
+
+### Quick Start
+
+```python
+import trustmodel
+
+client = trustmodel.TrustModelClient(
+    api_key="tm-...",
+    edge_url="http://localhost:8080",      # or set TRUSTMODEL_EDGE_URL env var
+)
+
+proposed_args = {"to": "user@example.com", "body": "..."}
+decision = client.guardrails.decide(
+    tool="email.send",
+    args=proposed_args,
+    subject="user-123",
+    agent_id="my-agent",
+)
+
+if decision.verdict == "allow":
+    send_email(**proposed_args)
+elif decision.verdict == "redact":
+    send_email(**decision.applied_args(proposed_args))
+else:  # "deny"
+    raise PolicyDenial(decision.reason)
+```
+
+### Transport selection
+
+The SDK picks a transport at call time based on what's configured on the client:
+
+| `edge_url` | `api_key` | Behavior |
+| --- | --- | --- |
+| set | set | **Recommended.** Edge primary, Aurora fallback on transport failure. |
+| set | `None` | Edge-only. No fallback; `fail_mode` decides what happens when Edge is unreachable. |
+| not set | set | Aurora-direct (every decision crosses the public internet). Suitable for SaaS Direct mode and dev. |
+
+`edge_url` can also come from the `TRUSTMODEL_EDGE_URL` environment variable. An explicit constructor arg always wins; pass `edge_url=""` to explicitly disable Edge even when the env var is set.
+
+### `fail_mode` — what happens when both transports fail
+
+`fail_mode="closed"` (the default) raises `EdgeUnreachableError`. Policy enforcement should fail safe: if the SDK can't reach a decision endpoint, the caller should treat that as deny and refuse to proceed with the tool call.
+
+`fail_mode="open"` swaps the exception for a synthetic `Decision(verdict="allow", rule_id="fail_open", stale=True, source="edge")`. The `stale=True` flag makes it distinguishable from a real allow in any downstream audit. Set this only when availability outranks correctness.
+
+### The `Decision` shape
+
+```python
+@dataclass
+class Decision:
+    verdict: str                       # "allow" | "deny" | "redact"
+    rule_id: str                       # rule that matched (or "")
+    reason: str                        # human-readable reason
+    redactions: list[str]              # JSON paths to redact when verdict=="redact"
+    matched_framework_tags: list[str]  # compliance frameworks (Edge-only)
+    latency_ms: float                  # server-reported evaluation latency
+    policy_id: str | None
+    policy_version: str | None         # Edge-only
+    trust_score: int | None            # Aurora-only
+    stale: bool                        # True only for stale-policy / fail-open fallback
+    source: str                        # "edge" | "aurora"
+```
+
+The shape is identical regardless of which transport answered — `source` is informational, not branching.
+
+### `decision.applied_args(args)`
+
+A helper that returns a deep copy of `args` with `redactions` JSON paths set to `None`. Use after a `verdict == "redact"` decision to produce a tool-safe payload:
+
+```python
+decision.redactions == ["recipient.email", "body"]
+decision.applied_args({"recipient": {"email": "x@y.z", "name": "Z"}, "body": "..."})
+# {"recipient": {"email": None, "name": "Z"}, "body": None}
+```
+
+The original input is never mutated. Missing intermediate keys are silently skipped (no exception when a redaction path doesn't match the payload).
+
+### Edge ↔ Aurora payload differences
+
+The SDK normalizes both wire formats — callers don't need to know — but the table below documents what's sent on each side:
+
+| SDK argument | Edge (`/v1/decide`) | Aurora (`/api/v1/guardrails/check`) |
+| --- | --- | --- |
+| `tool` | `tool` | `action_type` |
+| `args` | `args` | `action_payload` |
+| `subject` | `subject` | `subject_id` |
+| `subject_attrs` | `subject_attrs` | *dropped* (Aurora doesn't accept) |
+| `agent_id` | `agent_id` (optional) | `agent_id` (**required**) |
+| `policy_name` | *ignored* (Edge serves one policy per tenant) | `policy_name` |
+
+When `edge_url` is not configured and Aurora is the only path, a missing `agent_id` raises `ValidationError` at the SDK boundary so customers don't have to debug a 400 from the server.
+
+### Edge authentication
+
+Edge currently accepts unauthenticated requests in-cluster. The SDK uses a `RuntimeTransport` abstraction (see `trustmodel.endpoints._runtime_transport`) so future Edge auth — SVID, JWT, mTLS, service tokens — can be added without changing the public `client.guardrails.decide()` signature.
+
 ## Requirements
 
 - Python 3.9 or higher
