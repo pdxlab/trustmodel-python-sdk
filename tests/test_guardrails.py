@@ -84,7 +84,7 @@ class TestEdgeSuccess:
 
         # Hit edge, not aurora — single call, edge URL
         mock_post.assert_called_once()
-        called_url = mock_post.call_args.args[0]
+        called_url = mock_post.call_args[0][0]
         assert called_url == "http://edge.local:8080/v1/decide"
 
         assert decision.source == "edge"
@@ -184,7 +184,7 @@ class TestAuroraOnly:
             decision = client.guardrails.decide(tool="email.send", agent_id="my-agent")
 
         mock_post.assert_called_once()
-        called_url = mock_post.call_args.args[0]
+        called_url = mock_post.call_args[0][0]
         assert called_url == "https://aurora.example/api/v1/guardrails/check"
         assert decision.source == "aurora"
 
