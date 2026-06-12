@@ -332,7 +332,7 @@ class TestClientOAuthIntegration:
             trustmodel.TrustModelClient(api_key="tm-key", auth=auth)
 
     def test_requires_some_auth(self):
-        with pytest.raises(ValidationError, match="required"):
+        with pytest.raises(ValidationError, match="api_key|edge_url"):
             trustmodel.TrustModelClient()
 
     def test_api_key_auth_unchanged(self):

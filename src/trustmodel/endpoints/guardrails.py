@@ -51,7 +51,7 @@ class GuardrailsEndpoint:
     Single public method: :meth:`decide`.
     """
 
-    def __init__(self, client: "TrustModelClient") -> None:
+    def __init__(self, client: TrustModelClient) -> None:
         self._client = client
 
     def _edge_transport(self) -> Optional[RuntimeTransport]:
