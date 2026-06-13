@@ -34,6 +34,7 @@ from .galileo import (
     GalileoKeyValidation,
     GalileoProject,
 )
+from .guardrails import Decision
 from .models import APIKeySource, Model
 from .oauth import TokenResponse
 
@@ -65,4 +66,5 @@ __all__ = [
     "ModelRunStatus",
     "CrossModelSummary",
     "TokenResponse",
+    "Decision",
 ]

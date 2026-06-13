@@ -101,3 +101,31 @@ class ConnectionValidationError(APIError):
     ) -> None:
         self.validation_details = validation_details or {}
         super().__init__(message, status_code, response, "connection_validation_failed")
+
+
+class EdgeUnreachableError(TrustModelError):
+    """
+    Raised by ``client.guardrails.decide()`` when:
+
+      * ``edge_url`` is configured AND Edge is unreachable, AND
+      * no Aurora fallback is available (no ``api_key`` configured), AND
+      * ``fail_mode == "closed"`` (the default — fail-safe).
+
+    The decision was *not* made. Callers should treat this as a hard
+    failure of the policy enforcement layer and refuse to proceed with
+    the tool call (the same as a ``"deny"`` verdict would).
+
+    Set ``fail_mode="open"`` on the client to swap this exception for a
+    synthetic ``Decision(verdict="allow", rule_id="fail_open", ...)``
+    when availability matters more than enforcement.
+
+    Attributes:
+        last_error: The underlying transport error from the Edge call
+            (e.g. ``requests.exceptions.ConnectionError``,
+            ``requests.exceptions.Timeout``). ``None`` if the cause was
+            non-exception (e.g. 5xx status).
+    """
+
+    def __init__(self, message: str, last_error: Optional[Exception] = None) -> None:
+        self.last_error = last_error
+        super().__init__(message)
