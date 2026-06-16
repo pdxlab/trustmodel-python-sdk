@@ -95,6 +95,53 @@ class TestEdgeSuccess:
         assert decision.policy_version == "1.2.3"
         assert decision.stale is False
 
+    def test_edge_carries_oauth_bearer_when_client_has_auth(self):
+        """TRUS-1270 — when the client is constructed with an OAuth auth
+        provider, EdgeTransport must include the Bearer header so the
+        sidecar's authenticated /v1/decide accepts the request."""
+        from trustmodel.oauth import OAuthClientCredentials
+
+        # OAuthClientCredentials.authorization_header() needs a cached
+        # token. Build one and stub the provider's _fetch so no real
+        # network call happens.
+        auth = OAuthClientCredentials(
+            client_id="c", client_secret="s", base_url="http://edge.local:8080"
+        )
+        auth._access_token = "stub-bearer-jwt"
+        # Far in the future so the cached token is returned by get_token().
+        auth._expires_at = 10**12
+
+        client = trustmodel.TrustModelClient(
+            auth=auth,
+            edge_url="http://edge.local:8080",
+        )
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(200, _edge_response(verdict="allow")),
+        ) as mock_post:
+            client.guardrails.decide(tool="email.send", args={"to": "x@y.z"})
+
+        sent_headers = mock_post.call_args[1]["headers"]
+        assert sent_headers.get("Authorization") == "Bearer stub-bearer-jwt"
+
+    def test_edge_without_auth_provider_sends_no_bearer(self):
+        """Pre-TRUS-1270 backward compat: api_key + edge_url clients still
+        hit Edge with no Authorization header."""
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            edge_url="http://edge.local:8080",
+        )
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(200, _edge_response(verdict="allow")),
+        ) as mock_post:
+            client.guardrails.decide(tool="email.send", args={"to": "x@y.z"})
+
+        sent_headers = mock_post.call_args[1]["headers"]
+        assert "Authorization" not in sent_headers
+
 
 # ── Edge failover ─────────────────────────────────────────────────────
 
