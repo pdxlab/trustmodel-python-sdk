@@ -14,6 +14,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from .endpoints.agentcert import AgentCertEndpoint
 from .endpoints.agentic import AgenticEndpoint
 from .endpoints.batch_jobs import BatchJobsEndpoint
 from .endpoints.config import ConfigEndpoint
@@ -226,6 +227,9 @@ class TrustModelClient:
         self.config = ConfigEndpoint(self)
         self.batch_jobs = BatchJobsEndpoint(self)
         self.agentic = AgenticEndpoint(self)
+        # AgentCert (SKU 4 / TRUS-1248): issue + verify verifiable certs
+        # for AI agents off an evaluation / TrustScore.
+        self.agentcert = AgentCertEndpoint(self)
         self.galileo = GalileoEndpoint(self)
         self.frameworks = FrameworksEndpoint(self)
         # Runtime guardrails (P4 / v2.3.0). Edge primary with Aurora

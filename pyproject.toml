@@ -82,6 +82,9 @@ docs = [
     "sphinx-autodoc-typehints>=1.24.0",
 ]
 
+[project.scripts]
+trustmodel = "trustmodel.cli:main"
+
 [project.urls]
 Homepage = "https://trustmodel.ai"
 

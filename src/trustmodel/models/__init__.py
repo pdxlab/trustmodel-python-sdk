@@ -2,6 +2,7 @@
 Data models and types for the TrustModel SDK.
 """
 
+from .agentcert import AgentCertificate, AgentCertVerification
 from .agentic import (
     AgenticEvaluation,
     AgenticEvaluationDetail,
@@ -39,6 +40,8 @@ from .models import APIKeySource, Model
 from .oauth import TokenResponse
 
 __all__ = [
+    "AgentCertificate",
+    "AgentCertVerification",
     "AgenticEvaluation",
     "AgenticEvaluationDetail",
     "AgenticEvaluationListItem",
