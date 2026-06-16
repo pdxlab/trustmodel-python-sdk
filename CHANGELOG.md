@@ -5,7 +5,7 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [2.3.0]
+## [## [Unreleased]]
 
 ### Added
 - **Runtime guardrails — `client.guardrails.decide()`**. Canonical
@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   session when `api_key` is configured. Edge-only clients don't send
   a stray Bearer header on their Edge calls.
 
-## [Unreleased — pre-2.3.0 backlog]
+## [Unreleased — pre-## [Unreleased] backlog]
 
 ### Added
 - OAuth 2.1 client support (TRUS-1187, EPIC TRUS-1183 Connected Apps):
