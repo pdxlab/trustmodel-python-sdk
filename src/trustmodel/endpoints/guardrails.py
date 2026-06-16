@@ -60,11 +60,20 @@ class GuardrailsEndpoint:
         Returns None when the client has no edge_url configured — that
         signals "Aurora-only mode" and decide() skips the edge attempt
         entirely.
+
+        TRUS-1270: passes the client's OAuth provider through so Edge's
+        ``POST /v1/decide`` receives a Bearer token. Pre-TRUS-1270 Edge
+        deployments accept the same request with no Authorization header,
+        so this is backward-compatible.
         """
         edge_url = self._client.edge_url
         if not edge_url:
             return None
-        return EdgeTransport(edge_url, session=self._client._session)
+        return EdgeTransport(
+            edge_url,
+            session=self._client._session,
+            auth_provider=getattr(self._client, "_auth", None),
+        )
 
     def _aurora_transport(self) -> Optional[RuntimeTransport]:
         """Lazy aurora transport. None when no api_key AND no OAuth auth

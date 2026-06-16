@@ -87,25 +87,38 @@ class RuntimeTransport(ABC):
 class EdgeTransport(RuntimeTransport):
     """In-VPC Edge sidecar transport.
 
-    Today: unauthenticated — Edge trusts in-cluster network. To add auth
-    later, override ``get_auth_headers()`` in a subclass and pass that
-    instance into ``TrustModelClient(... edge_transport=...)``. The
-    public ``client.guardrails.decide()`` signature stays unchanged.
+    Pre-TRUS-1270: unauthenticated — Edge trusted in-cluster network.
+
+    TRUS-1270: Edge's ``POST /v1/decide`` now requires an OAuth Bearer
+    JWT minted by the same Edge at ``POST /mcp/oauth/token``. Callers
+    pass the OAuth provider (typically ``client._auth``) as
+    ``auth_provider``; ``get_auth_headers`` asks it for a fresh
+    Authorization header per request so the provider's cache + refresh
+    cycle stay transparent. ``auth_provider=None`` preserves the legacy
+    no-auth behavior for pre-TRUS-1270 Edge deployments.
     """
 
-    def __init__(self, base_url: str, *, session: Optional[requests.Session] = None):
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        session: Optional[requests.Session] = None,
+        auth_provider: Optional[Any] = None,
+    ):
         self.base_url = base_url.rstrip("/")
         # Reuse the SDK's main session by default so retries and pooling
         # match the rest of the client. Callers can pass a dedicated
         # session if they need different timeouts / no-retry semantics.
         self._session = session if session is not None else requests.Session()
+        self._auth_provider = auth_provider
 
     @property
     def name(self) -> str:
         return "edge"
 
     def get_auth_headers(self) -> Dict[str, str]:
-        # No auth today. Subclass + override when SVID/JWT/mTLS lands.
+        if self._auth_provider is not None:
+            return {"Authorization": self._auth_provider.authorization_header()}
         return {}
 
     def post(
