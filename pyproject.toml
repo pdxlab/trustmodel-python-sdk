@@ -39,6 +39,9 @@ dependencies = [
     "importlib-metadata>=4.0.0; python_version<'3.8'",
 ]
 
+[project.scripts]
+trustmodel = "trustmodel.cli:main"
+
 [project.optional-dependencies]
 # Auto-capture AI agent traces and stream them to TrustModel.
 # Install with: pip install "trustmodel[telemetry]"
