@@ -31,7 +31,7 @@ def _verification(verified=True) -> AgentCertVerification:
         verified=verified,
         status="active" if verified else "revoked",
         agent="helpbot.cisco.com",
-        trust_score=0.85,
+        trust_score=85.0,
     )
 
 

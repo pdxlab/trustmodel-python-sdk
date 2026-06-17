@@ -36,12 +36,16 @@ class AgentCertificate(BaseModel):
     organization: Optional[int] = Field(default=None, description="Issuer's TrustModel org id")
     issuer_name: Optional[str] = Field(default=None, description="Name of the issuing CertIssuer")
     trust_score_snapshot: Optional[float] = Field(
-        default=None, description="TrustScore (0..1) at issuance"
+        default=None,
+        description="TrustScore at issuance — 0–100 (same scale as ReportEvaluationRun.overall_score)",
     )
     dimension_scores: Dict[str, float] = Field(
-        default_factory=dict, description="Per-dimension TrustScore breakdown"
+        default_factory=dict, description="Per-dimension TrustScore breakdown (0–100 each)"
     )
     status: Optional[str] = Field(default=None, description="active | revoked | expired")
+    validation_level: Optional[str] = Field(
+        default=None, description="DV (domain) | OV (org) | EV (extended); v0 mints DV"
+    )
     issued_at: Optional[str] = Field(default=None, description="ISO 8601 issuance timestamp")
     expires_at: Optional[str] = Field(default=None, description="ISO 8601 expiry timestamp")
     revoked_at: Optional[str] = Field(default=None, description="ISO 8601 revocation timestamp")
@@ -79,6 +83,9 @@ class AgentCertVerification(BaseModel):
     found: bool = Field(..., description="Whether a cert exists for the agent")
     verified: bool = Field(..., description="Whether the cert is currently valid")
     status: Optional[str] = Field(default=None, description="active | revoked | expired")
+    validation_level: Optional[str] = Field(
+        default=None, description="DV | OV | EV — surfaced for badge UIs"
+    )
     signature_valid: Optional[bool] = Field(
         default=None, description="Whether the cryptographic signature verifies"
     )
@@ -87,13 +94,13 @@ class AgentCertVerification(BaseModel):
     ans_name: Optional[str] = Field(default=None, description="Resolved ANS name")
     subject_agent_id: Optional[str] = Field(default=None, description="Resolved subject agent id")
     trust_score: Optional[float] = Field(
-        default=None, description="Current (live) TrustScore at verification time"
+        default=None, description="Current (live) TrustScore at verification time (0–100)"
     )
     trust_score_snapshot: Optional[float] = Field(
-        default=None, description="TrustScore at issuance"
+        default=None, description="TrustScore at issuance (0–100)"
     )
     dimension_scores: Dict[str, float] = Field(
-        default_factory=dict, description="Per-dimension breakdown"
+        default_factory=dict, description="Per-dimension breakdown (0–100 each)"
     )
     issued_at: Optional[str] = Field(default=None, description="ISO 8601 issuance timestamp")
     expires_at: Optional[str] = Field(default=None, description="ISO 8601 expiry timestamp")

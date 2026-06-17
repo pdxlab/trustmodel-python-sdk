@@ -1667,8 +1667,9 @@ cert = client.agentcert.issue(
     validity_days=90,                   # optional (1–825; default 90)
 )
 print(cert.id, cert.serial, cert.status)        # e.g. "...", "TM-2026-...", "active"
-print(cert.trust_score_snapshot)                # 0.87
-print(cert.dimension_scores)                    # {"safety": 0.92, "fairness": 0.85, ...}
+print(cert.validation_level)                    # "DV" (DV / OV / EV)
+print(cert.trust_score_snapshot)                # 87.0  (0–100, same scale as overall_score)
+print(cert.dimension_scores)                    # {"safety": 92.0, "fairness": 85.0, ...}
 # cert.vc_jsonld holds the W3C Verifiable Credential; cert.x509_pem the X.509 PEM.
 
 # Verify an agent (public — no auth required). Accepts an ANS name or agent id.

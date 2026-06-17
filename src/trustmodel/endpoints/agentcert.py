@@ -4,15 +4,14 @@ AgentCert is TrustModel's Certificate Authority for AI agents — it binds an
 agent's identity + behavior + liveness into a cryptographically verifiable,
 continuously-revalidated certificate.
 
-* :meth:`issue`  — mint a cert from a completed evaluation run (authenticated;
-  any org-scoped API key works — ``IsAuthenticatedWithOrg``).
+* :meth:`issue`  — mint a cert from a completed evaluation run via the
+  API-key-authed wrapper ``POST /sdk/v1/agentcert/issue/``.
 * :meth:`verify` — public lookup of an agent's current validity + live score.
 * :meth:`certify` — convenience: issue then immediately verify; this is the
   flow the ``trustmodel certify`` CLI drives.
 
-Develop against the mock endpoints by pointing the client's ``base_url`` at
-the ``/v0-mock`` prefix (e.g. ``base_url="http://localhost:8000/v0-mock"``);
-the JSON shapes are identical to the real routes.
+The public verify endpoint has a mock mirror under ``/v0-mock/v1/verify/...``
+(reachable by setting the client ``base_url`` to the ``/v0-mock`` prefix).
 
 Contract: agentcert/docs/api-v0.md. Ticket: TRUS-1228 (EPIC TRUS-1219).
 """
@@ -27,10 +26,11 @@ from ..models.agentcert import AgentCertificate, AgentCertVerification
 if TYPE_CHECKING:
     from ..client import TrustModelClient
 
-# Authenticated cert APIs live under /api/v1/agentcert/; the public verify
-# endpoint under /v1/. Mock mirrors sit under /v0-mock/<same path> — reached
-# by setting the client base_url to the /v0-mock prefix.
-_CERTS_PATH = "/api/v1/agentcert/certs/"
+# SDK / CLI clients issue via the API-key-authed wrapper under
+# /sdk/v1/agentcert/ (same service layer as the session-authed
+# /api/v1/agentcert/certs/, but accepts a TrustModel API key). The verify
+# endpoint is public under /v1/.
+_ISSUE_PATH = "/sdk/v1/agentcert/issue/"
 _VERIFY_PATH = "/v1/verify/{agent}/"
 
 # verify returns 404 (with a JSON body) when no cert exists for the agent —
@@ -55,8 +55,8 @@ class AgentCertEndpoint:
     ) -> AgentCertificate:
         """Mint a new AgentCert from a completed evaluation run.
 
-        Calls ``POST /api/v1/agentcert/certs/``. Requires an authenticated,
-        org-scoped client (any valid API key).
+        Calls ``POST /sdk/v1/agentcert/issue/`` (the API-key-authed wrapper).
+        The org is derived from the API key server-side.
 
         Args:
             ans_name: Agent Naming Service binding (e.g. ``helpbot.cisco.com``).
@@ -86,7 +86,7 @@ class AgentCertEndpoint:
         if validity_days is not None:
             data["validity_days"] = validity_days
 
-        response = self._client.post(_CERTS_PATH, data=data)
+        response = self._client.post(_ISSUE_PATH, data=data)
         return AgentCertificate(**response)
 
     def verify(self, agent: str) -> AgentCertVerification:

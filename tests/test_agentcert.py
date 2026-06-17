@@ -25,9 +25,10 @@ def _cert(**overrides):
         "ans_name": "helpbot.cisco.com",
         "organization": 17,
         "issuer_name": "TrustModel Root CA",
-        "trust_score_snapshot": 0.87,
-        "dimension_scores": {"safety": 0.92, "fairness": 0.85},
+        "trust_score_snapshot": 87.0,
+        "dimension_scores": {"safety": 92.0, "fairness": 85.0},
         "status": "active",
+        "validation_level": "DV",
         "issued_at": "2026-06-16T09:30:00Z",
         "expires_at": "2026-09-13T09:30:00Z",
         "revoked_at": None,
@@ -49,9 +50,9 @@ def _verify_ok(**overrides):
         "agent": "helpbot.cisco.com",
         "ans_name": "helpbot.cisco.com",
         "subject_agent_id": "helpbot",
-        "trust_score": 0.85,
-        "trust_score_snapshot": 0.87,
-        "dimension_scores": {"safety": 0.92, "fairness": 0.85},
+        "trust_score": 85.0,
+        "trust_score_snapshot": 87.0,
+        "dimension_scores": {"safety": 92.0, "fairness": 85.0},
         "issued_at": "2026-06-16T09:30:00Z",
         "expires_at": "2026-09-13T09:30:00Z",
         "revocation_reason": None,
@@ -87,7 +88,7 @@ class TestIssue:
         )
 
         args, kwargs = client.post.call_args[0], client.post.call_args[1]
-        assert args[0] == "/api/v1/agentcert/certs/"
+        assert args[0] == "/sdk/v1/agentcert/issue/"
         sent = kwargs["data"]
         assert sent["evaluation_run_id"] == 12345
         assert sent["ans_name"] == "helpbot.cisco.com"
@@ -97,9 +98,10 @@ class TestIssue:
         assert isinstance(cert, AgentCertificate)
         assert cert.id == "550e8400-e29b-41d4-a716-446655440000"
         assert cert.serial == "TM-2026-0000000000000142"
-        assert cert.trust_score_snapshot == 0.87
-        assert cert.dimension_scores["safety"] == 0.92
+        assert cert.trust_score_snapshot == 87.0
+        assert cert.dimension_scores["safety"] == 92.0
         assert cert.status == "active"
+        assert cert.validation_level == "DV"
         assert cert.vc_jsonld["type"] == ["VerifiableCredential", "AgentCertCredential"]
 
     def test_issue_omits_optionals_when_absent(self):
@@ -127,7 +129,7 @@ class TestVerify:
         assert isinstance(result, AgentCertVerification)
         assert result.found is True
         assert result.verified is True
-        assert result.trust_score == 0.85
+        assert result.trust_score == 85.0
         assert result.liveness.is_live is True
         assert result.continuous is True
 
@@ -135,7 +137,7 @@ class TestVerify:
         # Revoked cert now returns HTTP 200 (not 410) with verified=False.
         client = MagicMock()
         client.get.return_value = _verify_ok(
-            verified=False, status="revoked", revocation_reason="drift", trust_score=0.42
+            verified=False, status="revoked", revocation_reason="drift", trust_score=42.0
         )
         endpoint = AgentCertEndpoint(client)
         result = endpoint.verify("helpbot.cisco.com")
