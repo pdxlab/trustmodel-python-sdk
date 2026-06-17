@@ -113,6 +113,8 @@ class AgenticEndpoint:
         expected_outcome: Optional[str] = None,
         actual_outcome: Optional[str] = None,
         goal_achieved: Optional[bool] = None,
+        frameworks: Optional[List[str]] = None,
+        control_ids: Optional[List[str]] = None,
     ) -> AgenticEvaluation:
         """
         Evaluate an agent execution trace.
@@ -129,6 +131,11 @@ class AgenticEndpoint:
             expected_outcome: Description of the expected outcome.
             actual_outcome: Description of the actual outcome.
             goal_achieved: Whether the agent achieved the goal.
+            frameworks: Optional list of compliance framework slugs to evaluate
+                against (e.g., ["owasp-asi", "nist-ai-rmf"]).
+            control_ids: Optional list of control IDs to scope the compliance
+                evaluation. Defaults server-side to all controls of the
+                selected frameworks.
 
         Returns:
             Evaluation creation response with run ID and status.
@@ -149,6 +156,7 @@ class AgenticEndpoint:
             ...     expected_outcome="Flight booked successfully",
             ...     actual_outcome="Flight booked for $350",
             ...     goal_achieved=True,
+            ...     frameworks=["owasp-asi", "nist-ai-rmf"],
             ... )
             >>> print(f"Evaluation {result.evaluation_run_id}: {result.status}")
         """
@@ -215,6 +223,10 @@ class AgenticEndpoint:
             eval_data["actual_outcome"] = actual_outcome
         if goal_achieved is not None:
             eval_data["goal_achieved"] = goal_achieved
+        if frameworks:
+            eval_data["frameworks"] = frameworks
+        if control_ids:
+            eval_data["control_ids"] = control_ids
 
         response = self._client.post("/sdk/v1/agentic/evaluate/", data=eval_data)
 

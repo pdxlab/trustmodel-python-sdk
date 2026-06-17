@@ -142,6 +142,20 @@ class TestAgenticEndpoint:
             "cost_breakdown": {
                 "agentic_trace": 10.0,
             },
+            "compliance_report_url": "https://storage.example.com/reports/compliance-1.pdf",
+            "compliance_frameworks": [
+                {
+                    "id": "550e8400-e29b-41d4-a716-446655440007",
+                    "slug": "owasp-asi",
+                    "name": "OWASP Agentic Security Initiative",
+                    "compliance_percentage": 75.0,
+                    "overall_status": "fail",
+                    "passed_controls": 6,
+                    "failed_controls": 2,
+                    "pending_review_controls": 0,
+                    "not_evaluated_controls": 0,
+                }
+            ],
         }
 
     # ------------------------------------------------------------------ #
@@ -398,6 +412,75 @@ class TestAgenticEndpoint:
             assert "actual_outcome" not in eval_data
             assert "goal_achieved" not in eval_data
 
+    def test_evaluate_with_compliance_frameworks(
+        self,
+        client,
+        valid_json_file,
+        mock_pricing_response,
+        mock_credits_response,
+        mock_upload_url_response,
+        mock_evaluate_response,
+    ):
+        """Test that frameworks and control_ids are threaded into the evaluate body."""
+        with patch.object(client, "get") as mock_get, patch.object(
+            client, "post"
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
+            "trustmodel.endpoints.agentic.tqdm"
+        ) as mock_tqdm:
+            mock_get.side_effect = [mock_pricing_response, mock_credits_response]
+            mock_post.side_effect = [mock_upload_url_response, mock_evaluate_response]
+            mock_put_response = Mock()
+            mock_put_response.raise_for_status = Mock()
+            mock_put.return_value = mock_put_response
+            mock_tqdm.return_value = MagicMock()
+
+            client.agentic.evaluate(
+                file_path=valid_json_file,
+                goal="test",
+                name="test",
+                agent_framework="langchain",
+                frameworks=["owasp-asi", "nist-ai-rmf"],
+                control_ids=["ASI-01", "ASI-02"],
+            )
+
+            eval_data = mock_post.call_args_list[1][1]["data"]
+            assert eval_data["frameworks"] == ["owasp-asi", "nist-ai-rmf"]
+            assert eval_data["control_ids"] == ["ASI-01", "ASI-02"]
+
+    def test_evaluate_omits_empty_frameworks(
+        self,
+        client,
+        valid_json_file,
+        mock_pricing_response,
+        mock_credits_response,
+        mock_upload_url_response,
+        mock_evaluate_response,
+    ):
+        """Test that frameworks/control_ids keys are omitted when not provided or empty."""
+        with patch.object(client, "get") as mock_get, patch.object(
+            client, "post"
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
+            "trustmodel.endpoints.agentic.tqdm"
+        ) as mock_tqdm:
+            mock_get.side_effect = [mock_pricing_response, mock_credits_response]
+            mock_post.side_effect = [mock_upload_url_response, mock_evaluate_response]
+            mock_put_response = Mock()
+            mock_put_response.raise_for_status = Mock()
+            mock_put.return_value = mock_put_response
+            mock_tqdm.return_value = MagicMock()
+
+            client.agentic.evaluate(
+                file_path=valid_json_file,
+                goal="test",
+                name="test",
+                agent_framework="langchain",
+                frameworks=[],
+            )
+
+            eval_data = mock_post.call_args_list[1][1]["data"]
+            assert "frameworks" not in eval_data
+            assert "control_ids" not in eval_data
+
     def test_evaluate_jsonl_file(
         self,
         client,
@@ -487,6 +570,36 @@ class TestAgenticEndpoint:
             assert detail.scores[0]["score"] == 90.0
             assert detail.summary["categories_evaluated"] == 4
             assert detail.cost_breakdown["agentic_trace"] == 10.0
+
+            # Compliance view (additive, backward compatible)
+            assert (
+                detail.compliance_report_url
+                == "https://storage.example.com/reports/compliance-1.pdf"
+            )
+            assert len(detail.compliance_frameworks) == 1
+            framework = detail.compliance_frameworks[0]
+            assert framework.slug == "owasp-asi"
+            assert framework.overall_status == "fail"
+            assert framework.compliance_percentage == 75.0
+            assert framework.passed_controls == 6
+            assert framework.failed_controls == 2
+
+    def test_get_evaluation_detail_without_compliance(self, client):
+        """Test that compliance fields default sensibly when absent (backward compatible)."""
+        legacy_response = {
+            "id": 2,
+            "status": "completed",
+            "overall_score": 80.0,
+            "completion_percentage": 100,
+            "grade": "B",
+            "created_at": "2024-06-01T12:00:00Z",
+            "updated_at": "2024-06-01T12:05:00Z",
+        }
+        with patch.object(client, "get", return_value=legacy_response):
+            detail = client.agentic.get(2)
+
+            assert detail.compliance_frameworks == []
+            assert detail.compliance_report_url is None
 
     # ------------------------------------------------------------------ #
     # get_pricing() tests

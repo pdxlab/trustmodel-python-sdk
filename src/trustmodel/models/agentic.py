@@ -27,6 +27,30 @@ class AgenticEvaluation(BaseModel):
     message: str = Field(..., description="Human-readable status message")
 
 
+class ComplianceFrameworkResult(BaseModel):
+    """Per-framework compliance roll-up for an agentic evaluation."""
+
+    id: str = Field(..., description="ComplianceFramework ID (UUID string)")
+    slug: str = Field(..., description="Framework slug (e.g., 'owasp-asi', 'nist-ai-rmf')")
+    name: str = Field(..., description="Human-readable framework name")
+    compliance_percentage: Optional[float] = Field(
+        default=None, description="Percentage of controls passed (0-100)"
+    )
+    overall_status: Optional[str] = Field(
+        default=None, description="Overall compliance status (e.g., 'pass', 'fail', 'pending')"
+    )
+    passed_controls: int = Field(default=0, description="Number of controls that passed")
+    failed_controls: int = Field(default=0, description="Number of controls that failed")
+    pending_review_controls: int = Field(
+        default=0, description="Number of controls pending manual review"
+    )
+    not_evaluated_controls: int = Field(
+        default=0, description="Number of controls not yet evaluated"
+    )
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
 class AgenticEvaluationListItem(BaseModel):
     """Summary of an agentic trace evaluation for list views."""
 
@@ -71,6 +95,14 @@ class AgenticEvaluationDetail(BaseModel):
     cost_breakdown: Dict[str, Any] = Field(
         default_factory=dict,
         description="Credit cost breakdown",
+    )
+    compliance_frameworks: List[ComplianceFrameworkResult] = Field(
+        default_factory=list,
+        description="Per-framework compliance roll-ups (empty when no frameworks selected)",
+    )
+    compliance_report_url: Optional[str] = Field(
+        default=None,
+        description="Signed URL to the generated compliance report, if available",
     )
 
     model_config = ConfigDict(use_enum_values=True)
