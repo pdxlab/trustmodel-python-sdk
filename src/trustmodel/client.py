@@ -14,6 +14,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from .endpoints.agentcert import AgentCertEndpoint
 from .endpoints.agentic import AgenticEndpoint
 from .endpoints.batch_jobs import BatchJobsEndpoint
 from .endpoints.config import ConfigEndpoint
@@ -231,6 +232,9 @@ class TrustModelClient:
         # Runtime guardrails (P4 / v2.3.0). Edge primary with Aurora
         # fallback — see ``client.guardrails.decide()``.
         self.guardrails = GuardrailsEndpoint(self)
+        # AgentCert (TRUS-1228): issue + verify certificates for AI agents.
+        # issue is org-authenticated (any API key); verify is public.
+        self.agentcert = AgentCertEndpoint(self)
         # MCP Scanner (TRUS-847): CRUD over AGT scan reports produced by
         # trustmodel-mcp-server and persisted by the aurora-gateway
         # `mcp_scanner` app. Not gated behind an extra — pure HTTP, no

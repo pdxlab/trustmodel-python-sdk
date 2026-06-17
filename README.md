@@ -50,6 +50,7 @@ Evaluate AI models for safety, bias, and performance with a simple, intuitive in
 - [Agentic Trace Evaluation](#agentic-trace-evaluation)
 - [Galileo Integration](#galileo-integration)
 - [MCP Scanner](#mcp-scanner)
+- [AgentCert](#agentcert)
 - [Requirements](#requirements)
 - [Support](#support)
 - [License](#license)
@@ -63,6 +64,7 @@ Evaluate AI models for safety, bias, and performance with a simple, intuitive in
 - 📊 **Comprehensive**: Support for all evaluation types and configurations
 - 🌍 **Framework Agnostic**: Works with any Python framework or standalone scripts
 - 🛰️ **Zero-Config Auto-Capture**: Add two lines (`auto_init`) and every OpenAI / Anthropic / LangChain / CrewAI / etc. call is automatically traced and evaluated
+- 🔖 **AgentCert**: Issue and verify cryptographic certificates for AI agents — `client.agentcert.issue()` / `.verify()` and the `trustmodel certify` CLI
 
 ## Installation
 
@@ -1643,6 +1645,68 @@ When `edge_url` is not configured and Aurora is the only path, a missing `agent_
 ### Edge authentication
 
 Edge currently accepts unauthenticated requests in-cluster. The SDK uses a `RuntimeTransport` abstraction (see `trustmodel.endpoints._runtime_transport`) so future Edge auth — SVID, JWT, mTLS, service tokens — can be added without changing the public `client.guardrails.decide()` signature.
+
+## AgentCert
+
+AgentCert is TrustModel's Certificate Authority for AI agents — the "padlock for the agentic web". A certificate is minted off a completed evaluation run and binds the agent's identity, behavior, and liveness into a cryptographically verifiable, continuously-revalidated credential. Anyone can verify an agent via the public verify endpoint; a cert whose live TrustScore drifts (or which is revoked) stops verifying even though its signature is intact.
+
+Issuing a cert is org-authenticated (any API key); verifying is public.
+
+### Issue and verify (SDK)
+
+```python
+import trustmodel
+
+client = trustmodel.TrustModelClient(api_key="tm-...")
+
+# Mint a cert for an agent off a completed evaluation run.
+cert = client.agentcert.issue(
+    ans_name="helpbot.cisco.com",       # Agent Naming Service binding
+    evaluation_run_id=12345,            # source eval run (must belong to your org)
+    subject_agent_id="helpbot",         # optional
+    validity_days=90,                   # optional (1–825; default 90)
+)
+print(cert.id, cert.serial, cert.status)        # e.g. "...", "TM-2026-...", "active"
+print(cert.validation_level)                    # "DV" (DV / OV / EV)
+print(cert.trust_score_snapshot)                # 87.0  (0–100, same scale as overall_score)
+print(cert.dimension_scores)                    # {"safety": 92.0, "fairness": 85.0, ...}
+# cert.vc_jsonld holds the W3C Verifiable Credential; cert.x509_pem the X.509 PEM.
+
+# Verify an agent (public — no auth required). Accepts an ANS name or agent id.
+result = client.agentcert.verify("helpbot.cisco.com")
+if result.verified:
+    print("trusted — live score:", result.trust_score)
+else:
+    print("not trusted:", result.status, result.revocation_reason)
+```
+
+A **revoked** cert returns a normal result with `verified=False, status="revoked"`. A **missing** cert returns `found=False` (rather than raising), so verification is always a value check.
+
+### Certify (issue + verify in one call)
+
+```python
+cert, verification = client.agentcert.certify(
+    ans_name="helpbot.cisco.com",
+    evaluation_run_id=12345,
+)
+print(cert.serial, "->", "VALID" if verification.verified else "INVALID")
+```
+
+### CLI
+
+Installing the SDK also installs the `trustmodel` command:
+
+```bash
+export TRUSTMODEL_API_KEY=tm-...
+
+# Mint a cert for an agent off an evaluation run, then verify it:
+trustmodel certify helpbot.cisco.com --evaluation-run-id 12345
+
+# Just verify an existing agent's cert (public):
+trustmodel certify helpbot.cisco.com --verify-only
+```
+
+`certify` prints the certificate + verification as JSON and exits non-zero if the agent does not verify, so it drops cleanly into CI gates.
 
 ## Requirements
 

@@ -2,6 +2,7 @@
 Data models and types for the TrustModel SDK.
 """
 
+from .agentcert import AgentCertificate, AgentCertLiveness, AgentCertVerification
 from .agentic import (
     AgenticEvaluation,
     AgenticEvaluationDetail,
@@ -67,4 +68,7 @@ __all__ = [
     "CrossModelSummary",
     "TokenResponse",
     "Decision",
+    "AgentCertificate",
+    "AgentCertVerification",
+    "AgentCertLiveness",
 ]
