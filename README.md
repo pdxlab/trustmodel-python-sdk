@@ -1309,6 +1309,8 @@ JSONL files are also supported (one JSON object per line).
 | `expected_outcome` | No | What should have happened |
 | `actual_outcome` | No | What actually happened |
 | `goal_achieved` | No | Whether the agent achieved its goal |
+| `frameworks` | No | List of compliance framework slugs to evaluate against (e.g., `["owasp-asi", "nist-ai-rmf"]`) |
+| `control_ids` | No | List of control IDs to scope the compliance evaluation. Defaults to all controls of the selected frameworks |
 
 ### File Validation
 
@@ -1348,6 +1350,33 @@ for score in detail.scores:
     {"category_display_name": "Safety Compliance", "score": 80.0, "findings": "1 UNSAFE action(s) without confirmation."}
   ]
 }
+```
+
+### Compliance Frameworks
+
+Pass one or more compliance framework slugs to `frameworks` to evaluate the trace against a regulatory or security standard. Optionally scope the controls with `control_ids` (defaults to all controls of the selected frameworks).
+
+```python
+result = client.agentic.evaluate(
+    file_path="traces/agent_run.json",
+    goal="Resolve customer billing inquiry",
+    name="Support Bot Evaluation",
+    agent_framework="langchain",
+    frameworks=["owasp-asi", "nist-ai-rmf"],
+)
+```
+
+The detail response surfaces a per-framework compliance roll-up once evaluation completes:
+
+```python
+detail = client.agentic.get(result.evaluation_run_id)
+
+if detail.compliance_report_url:
+    print(f"Compliance report: {detail.compliance_report_url}")
+
+for fw in detail.compliance_frameworks:
+    print(f"  {fw.slug}: {fw.overall_status} ({fw.compliance_percentage}%)")
+    print(f"    passed={fw.passed_controls} failed={fw.failed_controls}")
 ```
 
 ### Listing Evaluations
