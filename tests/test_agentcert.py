@@ -23,7 +23,7 @@ def _cert(**overrides):
         "serial": "TM-2026-0000000000000142",
         "subject_agent_id": "helpbot",
         "ans_name": "helpbot.cisco.com",
-        "organization": 17,
+        "organization": "bc19d9fb-1609-4251-ac07-208de78578ca",
         "issuer_name": "TrustModel Root CA",
         "trust_score_snapshot": 87.0,
         "dimension_scores": {"safety": 92.0, "fairness": 85.0},
