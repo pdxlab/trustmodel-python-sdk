@@ -33,7 +33,9 @@ class AgentCertificate(BaseModel):
         default=None, description="Caller-supplied agent identifier"
     )
     ans_name: Optional[str] = Field(default=None, description="Agent Naming Service binding")
-    organization: Optional[int] = Field(default=None, description="Issuer's TrustModel org id")
+    organization: Optional[str] = Field(
+        default=None, description="Issuer's TrustModel org id (UUID)"
+    )
     issuer_name: Optional[str] = Field(default=None, description="Name of the issuing CertIssuer")
     trust_score_snapshot: Optional[float] = Field(
         default=None,
