@@ -150,6 +150,88 @@ class TestDoInitEndpoints:
             )
 
 
+class TestDoInitObserveDualExport:
+    """Surface C (TRUS-1325): optional dual-export to a ServiceNow Observe collector.
+
+    Verifies the SDK-owned behaviour: with an ``observe_endpoint`` a SECOND span
+    processor is added (isolated from the gateway one), the Observe exporter gets
+    the right endpoint/headers, it still carries ``trustmodel.agent_id``, and an
+    Observe setup failure never breaks the gateway export.
+    """
+
+    def setup_method(self):
+        _reset()
+
+    def _run(self, observe_endpoint=None, observe_headers=None, otlp_side_effect=None):
+        from opentelemetry.sdk.trace import TracerProvider
+
+        from trustmodel.telemetry.auto_init import _do_init
+
+        # A real (never-globally-set) TracerProvider so the isinstance() branch is
+        # taken; its add_span_processor is spied so we can count what gets added.
+        provider = TracerProvider()
+        added = []
+        mock_otlp = MagicMock()
+        if otlp_side_effect is not None:
+            mock_otlp.side_effect = otlp_side_effect
+
+        with patch("opentelemetry.trace.get_tracer_provider", return_value=provider), patch.object(
+            provider, "add_span_processor", side_effect=added.append
+        ), patch(
+            "opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter",
+            mock_otlp,
+        ), patch(
+            "opentelemetry.sdk.trace.export.BatchSpanProcessor",
+            side_effect=lambda exporter: ("BSP", exporter),
+        ), patch(
+            "trustmodel.telemetry._instrumentors.install_instrumentors",
+            return_value=[],
+        ):
+            _do_init(
+                "tm-test",
+                "agent-1",
+                "general_ai",
+                ["eu-ai-act"],
+                "default",
+                "production",
+                None,
+                observe_endpoint,
+                observe_headers,
+            )
+        return added, mock_otlp
+
+    def test_no_observe_endpoint_single_processor(self):
+        added, mock_otlp = self._run(observe_endpoint=None)
+        assert len(added) == 1  # gateway only — no behaviour change
+        assert mock_otlp.call_count == 1
+
+    def test_observe_endpoint_adds_second_processor(self):
+        added, mock_otlp = self._run(
+            observe_endpoint="https://acme.service-now.com/otel/v1/traces",
+            observe_headers={"X-SN-API-Key": "sn-secret"},
+        )
+        assert len(added) == 2  # gateway + observe
+        assert mock_otlp.call_count == 2
+        observe_kwargs = mock_otlp.call_args_list[1].kwargs
+        assert observe_kwargs["endpoint"] == "https://acme.service-now.com/otel/v1/traces"
+        assert observe_kwargs["headers"] == {"X-SN-API-Key": "sn-secret"}
+
+    def test_observe_processor_carries_agent_id(self):
+        added, _ = self._run(observe_endpoint="https://obs.example.com/v1/traces")
+        # added[1] == ("BSP", wrapped_observe_exporter); the wrapper injects agent_id.
+        _, wrapped_observe = added[1]
+        assert wrapped_observe._agent_id == "agent-1"
+
+    def test_observe_setup_failure_isolated_from_gateway(self):
+        # OTLP ctor: gateway call OK, observe call raises → gateway still added, no raise.
+        added, mock_otlp = self._run(
+            observe_endpoint="https://obs.example.com/v1/traces",
+            otlp_side_effect=[MagicMock(), RuntimeError("observe collector down")],
+        )
+        assert len(added) == 1  # only gateway; observe failed silently
+        assert mock_otlp.call_count == 2  # both were attempted
+
+
 class TestInstallInstrumentors:
 
     def test_returns_list(self):

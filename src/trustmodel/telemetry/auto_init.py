@@ -39,6 +39,8 @@ def auto_init(
     service_name: str = "default",
     environment: str = "production",
     base_url: Optional[str] = None,
+    observe_endpoint: Optional[str] = None,
+    observe_headers: Optional[dict] = None,
 ) -> List[str]:
     """
     Initialize automatic OTel trace capture and export to TrustModel.
@@ -60,6 +62,13 @@ def auto_init(
         service_name: Logical service name for this application.
         environment: One of 'local', 'qa', 'production'.
         base_url: Explicit base URL (overrides environment).
+        observe_endpoint: Optional second OTLP/HTTP collector to also export
+                the same spans to — e.g. a ServiceNow Observe (OpenLLMetry)
+                collector (Surface C, TRUS-1325). When set, spans fan out to
+                both the TrustModel gateway and this endpoint via an independent
+                span processor. Blank/None = single (gateway-only) export.
+        observe_headers: Optional headers for the Observe collector (e.g. its
+                API key / bearer). Auth scheme is per-instance config.
 
     Returns:
         List of instrumentor names that were successfully installed.
@@ -82,7 +91,17 @@ def auto_init(
         return []
 
     try:
-        return _do_init(api_key, agent_id, domain, frameworks, service_name, environment, base_url)
+        return _do_init(
+            api_key,
+            agent_id,
+            domain,
+            frameworks,
+            service_name,
+            environment,
+            base_url,
+            observe_endpoint,
+            observe_headers,
+        )
     except Exception:
         logger.debug("TrustModel telemetry: auto_init failed", exc_info=True)
         return []
@@ -96,6 +115,8 @@ def _do_init(
     service_name: str,
     environment: str,
     base_url: Optional[str],
+    observe_endpoint: Optional[str] = None,
+    observe_headers: Optional[dict] = None,
 ) -> List[str]:
     global _initialized, _tracer_provider
 
@@ -160,6 +181,31 @@ def _do_init(
         trace.set_tracer_provider(provider)
         _tracer_provider = provider
         logger.debug("TrustModel telemetry: created new TracerProvider")
+
+    # Surface C (TRUS-1325): optionally fan the SAME spans out to a second OTLP
+    # collector — a ServiceNow Observe (OpenLLMetry) endpoint. A SEPARATE
+    # BatchSpanProcessor gives failure isolation (an Observe outage can't block
+    # the gateway export), and reusing _make_trustmodel_exporter keeps
+    # trustmodel.agent_id (== GovernedAgent slug) consistent across both backends.
+    # Isolated in its own try/except so a bad Observe config never breaks the
+    # gateway telemetry that was already wired above.
+    if observe_endpoint:
+        try:
+            observe_exporter = OTLPSpanExporter(
+                endpoint=observe_endpoint,
+                headers=observe_headers or {},
+            )
+            wrapped_observe = _make_trustmodel_exporter(
+                observe_exporter, agent_id, session_id, domain_str, frameworks_str
+            )
+            _tracer_provider.add_span_processor(BatchSpanProcessor(wrapped_observe))
+            logger.info("TrustModel telemetry: ServiceNow Observe dual-export enabled")
+        except Exception:
+            logger.warning(
+                "TrustModel telemetry: Observe dual-export setup failed; "
+                "gateway export unaffected",
+                exc_info=True,
+            )
 
     # Auto-detect and install instrumentors
     from ._instrumentors import install_instrumentors
