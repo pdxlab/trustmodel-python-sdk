@@ -662,6 +662,9 @@ class TestAgenticEndpoint:
             )
 
         mock_requests.put.assert_called_once()
-        sent_headers = mock_requests.put.call_args.kwargs["headers"]
+        # ``call_args.kwargs`` is Python 3.8+; use the tuple-index form
+        # (``call_args[1]``) so the test works on 3.7 too (still in the
+        # CI matrix as of 2026-07-17).
+        sent_headers = mock_requests.put.call_args[1]["headers"]
         assert sent_headers["x-ms-blob-type"] == "BlockBlob"
         assert sent_headers["Content-Type"] == "application/json"
