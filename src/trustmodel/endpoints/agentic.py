@@ -326,7 +326,17 @@ class AgenticEndpoint:
                 resp = requests.put(
                     signed_url,
                     data=wrapped,
-                    headers={"Content-Type": content_type},
+                    headers={
+                        "Content-Type": content_type,
+                        # Azure Blob SAS PUT requires x-ms-blob-type;
+                        # GCS/S3 ignore it. Without this, Azure returns
+                        # 400 MissingRequiredHeader and the trace/agentic
+                        # upload silently fails, so the server never
+                        # mints an evaluation_run_id. Same cloud-agnostic
+                        # fix TRUS-1305 applied to the FE + MCP-server
+                        # uploaders.
+                        "x-ms-blob-type": "BlockBlob",
+                    },
                     timeout=900,
                 )
                 resp.raise_for_status()
