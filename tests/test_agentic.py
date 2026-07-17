@@ -626,3 +626,42 @@ class TestAgenticEndpoint:
         """Test that the agentic endpoint is properly initialized on the client."""
         assert hasattr(client, "agentic")
         assert isinstance(client.agentic, AgenticEndpoint)
+
+    # ------------------------------------------------------------------ #
+    # Signed-URL uploader: cloud-agnostic header contract (TRUS-1305)
+    # ------------------------------------------------------------------ #
+
+    def test_upload_file_sends_x_ms_blob_type_header(self, tmp_path):
+        """Azure Blob SAS PUT requires x-ms-blob-type: BlockBlob.
+
+        Without this header Azure returns 400 MissingRequiredHeader and the
+        signed-URL upload silently fails — the server never mints an
+        evaluation_run_id. GCS/S3 ignore the extra header, so we send it
+        unconditionally (cloud-agnostic).
+
+        Regression test for the 2026-07-17 QA report:
+          "trustmodel_trace_finalize failed twice, reproducibly, at the
+           artifact-upload step: 400 MissingRequiredHeader — HeaderName:
+           x-ms-blob-type"
+
+        Same fix TRUS-1305 applied to cosmic-vector's FE uploaders.
+        """
+        trace_file = tmp_path / "trace.json"
+        trace_file.write_text('{"steps": []}')
+
+        with patch("trustmodel.endpoints.agentic.requests") as mock_requests:
+            mock_resp = Mock()
+            mock_resp.raise_for_status = Mock()
+            mock_requests.put.return_value = mock_resp
+
+            AgenticEndpoint._upload_file(
+                file_path=str(trace_file),
+                signed_url="https://example.blob.core.windows.net/c/o?sig=...",
+                file_size=trace_file.stat().st_size,
+                content_type="application/json",
+            )
+
+        mock_requests.put.assert_called_once()
+        sent_headers = mock_requests.put.call_args.kwargs["headers"]
+        assert sent_headers["x-ms-blob-type"] == "BlockBlob"
+        assert sent_headers["Content-Type"] == "application/json"
