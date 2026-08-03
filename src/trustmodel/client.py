@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Union, cast
 from urllib.parse import urljoin
 
 import requests
@@ -136,6 +136,7 @@ class TrustModelClient:
         auth: Optional[OAuthClientCredentials] = None,
         edge_url: Optional[str] = None,
         fail_mode: str = "closed",
+        organization_id: Optional[str] = None,
     ) -> None:
         # api_key and auth are mutually exclusive. Either / both / neither
         # may be combined with edge_url (the at-least-one check happens
@@ -219,6 +220,16 @@ class TrustModelClient:
         )
         if self._api_key is not None:
             self._session.headers["Authorization"] = f"Bearer {self._api_key}"
+
+        # Aurora requires ``X-Organization-ID`` on every request to resolve
+        # the caller's org context (post-TRUS-1395 tenant scoping). Prefer
+        # the explicit constructor arg; fall back to ``TRUSTMODEL_ORGANIZATION_ID``
+        # env var so callers can set it once at process start without
+        # threading it through every construction site.
+        org_id = organization_id or os.environ.get("TRUSTMODEL_ORGANIZATION_ID")
+        self._organization_id: Optional[str] = org_id
+        if org_id:
+            self._session.headers["X-Organization-ID"] = org_id
 
         # Initialize endpoint handlers
         self.models = ModelsEndpoint(self)
@@ -304,7 +315,7 @@ class TrustModelClient:
         endpoint: str,
         data: Optional[Dict[str, Any]] = None,
         params: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+    ) -> Union[Dict[str, Any], List[Any]]:
         """
         Make an HTTP request to the TrustModel API.
 
@@ -326,9 +337,14 @@ class TrustModelClient:
 
         # For OAuth auth, attach a fresh bearer token per request. The
         # provider returns a cached token and only re-fetches near expiry.
-        headers: Optional[Dict[str, str]] = None
+        headers: Dict[str, str] = {}
         if self._auth is not None:
-            headers = {"Authorization": self._auth.authorization_header()}
+            headers["Authorization"] = self._auth.authorization_header()
+        # TRUS-1556 P4c: force Accept: application/json on every request
+        # so a session-header monkeypatch or middleware can't cause
+        # browsable-HTML content negotiation to win. Session default
+        # already sets this; this is belt-and-suspenders.
+        headers["Accept"] = "application/json"
 
         try:
             response = self._session.request(
@@ -348,7 +364,7 @@ class TrustModelClient:
 
         return self._handle_response(response)
 
-    def _handle_response(self, response: requests.Response) -> Dict[str, Any]:
+    def _handle_response(self, response: requests.Response) -> Union[Dict[str, Any], List[Any]]:
         """
         Handle the API response and raise appropriate exceptions for errors.
 
@@ -356,19 +372,73 @@ class TrustModelClient:
             response: The HTTP response object
 
         Returns:
-            Parsed response data
+            Parsed response data. Endpoints that return JSON objects yield a
+            ``dict``; endpoints that return JSON arrays (e.g. paginated list
+            endpoints without an envelope, such as ``/api/agent-evaluation/
+            frameworks/``) yield a ``list``. The previous ``dict(response_data)``
+            coercion silently broke array responses with ``ValueError``.
 
         Raises:
             Various TrustModelError subclasses based on the error type
         """
+        # TRUS-1556 P4c: detect HTML responses (e.g. Django default 404 /
+        # 500 error pages, or a browsable-API renderer picked because the
+        # session ``Accept`` header got stripped by a middleware). Instead
+        # of returning a confusing ``ValueError`` on json.loads, surface a
+        # clear APIError so the caller knows the server sent the wrong
+        # content-type.
+        # ``headers`` may be absent on Mock responses used by tests — guard
+        # every step so this diagnostic never masks the real assertion.
+        raw_headers = getattr(response, "headers", None) or {}
+        try:
+            content_type_raw = (
+                raw_headers.get("Content-Type") if hasattr(raw_headers, "get") else ""
+            )
+        except Exception:
+            content_type_raw = ""
+        content_type = str(content_type_raw or "").lower()
+        if content_type.startswith("text/html") or content_type.startswith("application/xhtml"):
+            raw_text = getattr(response, "text", "") or ""
+            snippet = str(raw_text)[:300] if isinstance(raw_text, (str, bytes)) else ""
+            logger.error(
+                "trustmodel.client.html_response",
+                extra={
+                    "status_code": response.status_code,
+                    "url": getattr(getattr(response, "request", None), "url", ""),
+                    "content_type": content_type,
+                },
+            )
+            raise APIError(
+                (
+                    "Server returned HTML instead of JSON — the SDK cannot "
+                    f"parse this. HTTP {response.status_code}, "
+                    f"Content-Type={content_type!r}. First 300 chars: {snippet!r}"
+                ),
+                status_code=response.status_code,
+                response={"content_type": content_type, "snippet": snippet},
+                error_code="html_response",
+            )
+
         try:
             response_data = response.json()
         except json.JSONDecodeError:
             response_data = {"detail": response.text or "Unknown error"}
 
-        # Handle successful responses
+        # Handle successful responses — pass through the shape the server sent.
         if 200 <= response.status_code < 300:
-            return dict(response_data)
+            if isinstance(response_data, list):
+                return list(response_data)
+            if isinstance(response_data, dict):
+                return dict(response_data)
+            # Primitives (bare bool / int / str) are rare but valid JSON; wrap
+            # in a stable envelope so callers can still `.get(...)` safely.
+            return {"data": response_data}
+
+        # Error paths below assume a dict body (server contract for errors).
+        # A non-dict error body is degenerate — coerce so downstream .get()
+        # calls don't AttributeError before we raise APIError.
+        if not isinstance(response_data, dict):
+            response_data = {"detail": str(response_data)}
 
         # Handle error responses
         error_message = response_data.get("detail", f"HTTP {response.status_code}")
@@ -436,21 +506,31 @@ class TrustModelClient:
             error_code=error_code,
         )
 
+    # ── public HTTP wrappers ──────────────────────────────────────────────
+    #
+    # ``_request`` / ``_handle_response`` return ``Union[Dict, List]`` so
+    # top-level array bodies (fleet listings, decisions feed) survive
+    # deserialization. Every caller of the four wrappers below (see
+    # ``endpoints/*.py``) still assumes a dict — they use ``**client.get(...)``
+    # or ``.get(field)`` chains — so we keep the wrapper signature as
+    # ``Dict[str, Any]`` and cast at this boundary. Endpoints that need
+    # array shapes should call ``_request`` directly (or a future
+    # ``.get_list()`` helper) instead of round-tripping through here.
     def get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Make a GET request."""
-        return self._request("GET", endpoint, params=params)
+        """Make a GET request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("GET", endpoint, params=params))
 
     def post(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Make a POST request."""
-        return self._request("POST", endpoint, data=data)
+        """Make a POST request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("POST", endpoint, data=data))
 
     def put(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Make a PUT request."""
-        return self._request("PUT", endpoint, data=data)
+        """Make a PUT request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("PUT", endpoint, data=data))
 
     def delete(self, endpoint: str) -> Dict[str, Any]:
-        """Make a DELETE request."""
-        return self._request("DELETE", endpoint)
+        """Make a DELETE request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("DELETE", endpoint))
 
     def ping(self) -> bool:
         """

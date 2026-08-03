@@ -461,3 +461,202 @@ class TestAppliedArgs:
         assert out == args
         out["a"] = 999  # confirm deep copy semantics
         assert args["a"] == 1
+
+
+# ── TRUS-1556 S1: client.guardrails.bound_policy(slug=...) ────────────
+
+
+class TestBoundPolicy:
+    """Contract tests for the SDK helper wrapping
+    ``GET /api/v1/guardrails/agents/{slug}/policy/``.
+
+    We exercise the SDK layer only — the aurora-side view has its own
+    13-scenario test suite in ``tests_agent_bound_policy.py``. Focus
+    here: URL shape, response passthrough, and defensive shape guards.
+    """
+
+    def _response(self, **overrides):
+        body = {
+            "agent": {
+                "slug": "xspan-agent-edge",
+                "name": "Xspan Agent Edge",
+                "is_active": True,
+            },
+            "policy": {
+                "policy_name": "default",
+                "policy_yaml": "name: default\nrules: []\n",
+                "is_active": True,
+                "published_at": "2026-08-01T00:00:00Z",
+                "updated_at": "2026-08-01T00:00:00Z",
+                "rule_count": 0,
+                "default_action": "deny",
+            },
+            "available_policies": [
+                {
+                    "policy_name": "default",
+                    "rule_count": 0,
+                    "is_active": True,
+                    "updated_at": "2026-08-01T00:00:00Z",
+                }
+            ],
+        }
+        body.update(overrides)
+        return body
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_hits_correct_url_shape(self, mock_request):
+        mock_request.return_value = _http_response(200, self._response())
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key",
+            organization_id="8f0e579b-0000-0000-0000-000000000000",
+        )
+        client.guardrails.bound_policy(slug="xspan-agent-edge")
+        # requests.Session.request(method, url, ...); URL is the 2nd positional.
+        args, kwargs = mock_request.call_args
+        url = kwargs.get("url") or (args[1] if len(args) > 1 else "")
+        assert url.endswith(
+            "/api/v1/guardrails/agents/xspan-agent-edge/policy/"
+        ), f"unexpected URL: {url!r}"
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_returns_body_verbatim(self, mock_request):
+        expected = self._response()
+        mock_request.return_value = _http_response(200, expected)
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        result = client.guardrails.bound_policy(slug="xspan-agent-edge")
+        assert result == expected
+        assert result["policy"]["default_action"] == "deny"
+        assert result["policy"]["policy_yaml"].startswith("name:")
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_available_policies_list_passes_through(self, mock_request):
+        expected = self._response(
+            available_policies=[
+                {"policy_name": "default", "rule_count": 2, "is_active": True, "updated_at": "..."},
+                {
+                    "policy_name": "xspan-sam-policy",
+                    "rule_count": 37,
+                    "is_active": True,
+                    "updated_at": "...",
+                },
+            ]
+        )
+        mock_request.return_value = _http_response(200, expected)
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        result = client.guardrails.bound_policy(slug="xspan-agent-edge")
+        assert len(result["available_policies"]) == 2
+
+    def test_empty_slug_raises_validation_error(self):
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.raises(ValidationError):
+            client.guardrails.bound_policy(slug="")
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_non_dict_response_raises_validation_error(self, mock_request):
+        """Server returning an array (e.g. mis-routed) must not silently
+        pass a list into a dict-shaped caller. Regression harness for
+        P4b."""
+        mock_request.return_value = _http_response(200, ["unexpected"])
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.raises(ValidationError):
+            client.guardrails.bound_policy(slug="xspan-agent-edge")
+
+
+# ── TRUS-1556 P2: policy_name deprecation on decide() (3.2.2 → 3.3) ────
+
+
+class TestPolicyNameDeprecation:
+    """Covers the 3.3 breaking-change runway: omitting ``policy_name``
+    is a DeprecationWarning in 3.2.2; will be ValidationError in 3.3.
+    """
+
+    @patch("trustmodel.endpoints._runtime_transport.requests.Session.post")
+    def test_omitting_policy_name_emits_deprecation_warning(self, mock_post):
+        mock_post.return_value = _http_response(200, _aurora_response())
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.warns(DeprecationWarning, match="policy_name"):
+            client.guardrails.decide(
+                tool="email.send",
+                agent_id="a1",
+                # policy_name intentionally omitted
+            )
+
+    @patch("trustmodel.endpoints._runtime_transport.requests.Session.post")
+    def test_explicit_policy_name_no_warning(self, mock_post):
+        """Passing policy_name explicitly — even 'default' — must NOT warn."""
+        mock_post.return_value = _http_response(200, _aurora_response())
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        import warnings as _w
+
+        with _w.catch_warnings():
+            _w.simplefilter("error")  # any warning becomes an exception
+            client.guardrails.decide(
+                tool="email.send",
+                agent_id="a1",
+                policy_name="default",
+            )
+
+    def test_non_string_policy_name_raises(self):
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.raises(ValidationError, match="string"):
+            client.guardrails.decide(
+                tool="email.send",
+                agent_id="a1",
+                policy_name=123,  # type: ignore[arg-type]
+            )
+
+    def test_empty_string_policy_name_raises(self):
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.raises(ValidationError, match="empty"):
+            client.guardrails.decide(
+                tool="email.send",
+                agent_id="a1",
+                policy_name="   ",
+            )
+
+    @patch("trustmodel.endpoints._runtime_transport.requests.Session.post")
+    def test_deprecated_default_still_uses_default_policy(self, mock_post):
+        """Runway period: legacy behaviour still works, just noisily."""
+        mock_post.return_value = _http_response(200, _aurora_response())
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        import warnings as _w
+
+        with _w.catch_warnings():
+            _w.simplefilter("ignore", DeprecationWarning)
+            client.guardrails.decide(tool="email.send", agent_id="a1")
+        # The Aurora POST was called; body carried policy_name="default".
+        _, kwargs = mock_post.call_args
+        assert kwargs["json"]["policy_name"] == "default"
+
+
+# ── TRUS-1556 P4c: HTML response detection ─────────────────────────────
+
+
+class TestHTMLResponseDetection:
+    @patch("trustmodel.client.requests.Session.request")
+    def test_html_content_type_raises_clear_api_error(self, mock_request):
+        """Aurora accidentally returning HTML (Django 404 page, browsable
+        renderer) must surface as APIError, not a JSONDecodeError deep in
+        the parser."""
+        response = Mock(spec=requests.Response)
+        response.status_code = 200
+        response.headers = {"Content-Type": "text/html; charset=utf-8"}
+        response.text = "<html><body>Not Found</body></html>"
+        response.request = Mock(url="http://example.com/x")
+        mock_request.return_value = response
+        from trustmodel.exceptions import APIError
+
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.raises(APIError) as exc:
+            client.get("/api/agent-evaluation/frameworks/")
+        assert exc.value.error_code == "html_response"
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_accept_header_forced_on_every_request(self, mock_request):
+        """P4c belt-and-suspenders: even if session default gets stripped,
+        every request sends Accept: application/json explicitly."""
+        mock_request.return_value = _http_response(200, {"ok": True})
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        client.get("/api/anything/")
+        _, kwargs = mock_request.call_args
+        assert kwargs["headers"]["Accept"] == "application/json"

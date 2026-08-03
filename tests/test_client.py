@@ -186,3 +186,101 @@ class TestTrustModelClient:
         assert headers["Content-Type"] == "application/json"
         assert headers["Accept"] == "application/json"
         assert "trustmodel-python-sdk" in headers["User-Agent"]
+
+    # ─── TRUS-1556 P4a: X-Organization-ID header ──────────────────────────
+
+    def test_organization_id_header_from_ctor(self):
+        """Explicit ``organization_id=`` sets the session header (P4a)."""
+        org_id = "8f0e579b-1234-5678-9abc-def012345678"
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key",
+            organization_id=org_id,
+        )
+        assert client._session.headers["X-Organization-ID"] == org_id
+        assert client._organization_id == org_id
+
+    def test_organization_id_header_from_env(self, monkeypatch):
+        """``TRUSTMODEL_ORGANIZATION_ID`` env var sets the header when ctor arg absent (P4a)."""
+        org_id = "62246e88-abcd-1234-5678-9abcdef01234"
+        monkeypatch.setenv("TRUSTMODEL_ORGANIZATION_ID", org_id)
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        assert client._session.headers["X-Organization-ID"] == org_id
+
+    def test_organization_id_ctor_wins_over_env(self, monkeypatch):
+        """Explicit ctor arg beats env var (P4a — explicit config always wins)."""
+        monkeypatch.setenv("TRUSTMODEL_ORGANIZATION_ID", "env-org-id")
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key",
+            organization_id="ctor-org-id",
+        )
+        assert client._session.headers["X-Organization-ID"] == "ctor-org-id"
+
+    def test_no_org_id_no_header(self):
+        """No org id supplied → no header set (backwards-compat for non-org callers)."""
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        assert "X-Organization-ID" not in client._session.headers
+        assert client._organization_id is None
+
+    # ─── TRUS-1556 P4b: array-response handling in _handle_response ───────
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_array_response_returns_list(self, mock_request):
+        """Array-returning endpoints (like /frameworks/) yield a ``list`` — not ``dict()``-coerced.
+
+        Regression test for P4b: previously ``return dict(response_data)`` raised
+        ``ValueError`` on any list body because ``dict([...])`` expects 2-tuples.
+        """
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = [
+            {"slug": "hipaa", "name": "HIPAA"},
+            {"slug": "onc-health-it", "name": "ONC Health IT"},
+        ]
+        mock_request.return_value = mock_response
+
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        result = client.get("/api/agent-evaluation/frameworks/")
+
+        assert isinstance(result, list)
+        assert len(result) == 2
+        assert result[0]["slug"] == "hipaa"
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_dict_response_still_returns_dict(self, mock_request):
+        """Dict-returning endpoints unchanged after P4b fix."""
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"agent_id": "abc", "score": 81}
+        mock_request.return_value = mock_response
+
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        result = client.get("/api/agents/abc/")
+
+        assert isinstance(result, dict)
+        assert result["agent_id"] == "abc"
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_primitive_response_wrapped(self, mock_request):
+        """Bare JSON primitives get wrapped in ``{"data": ...}`` for stable ``.get()`` access."""
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = True
+        mock_request.return_value = mock_response
+
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        result = client.get("/api/health/")
+
+        assert result == {"data": True}
+
+    @patch("trustmodel.client.requests.Session.request")
+    def test_error_with_list_body_still_raises(self, mock_request):
+        """A non-dict error body (edge case — server contract says dict, but be robust)
+        should still raise APIError, not AttributeError from ``.get()`` on a list."""
+        mock_response = Mock()
+        mock_response.status_code = 500
+        mock_response.json.return_value = ["some", "list", "response"]
+        mock_request.return_value = mock_response
+
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.raises(APIError):
+            client.get("/api/broken/")
