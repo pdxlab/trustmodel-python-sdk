@@ -35,7 +35,7 @@ def auto_init(
     *,
     agent_id: str,
     domain: str,
-    frameworks: List[str],
+    frameworks: Optional[List[str]] = None,
     service_name: str = "default",
     environment: str = "production",
     base_url: Optional[str] = None,
@@ -54,9 +54,12 @@ def auto_init(
                 'healthcare', 'general_ai'. Required. Use
                 TrustModelClient.frameworks.list_domains() to discover.
         frameworks: List of compliance framework slugs (e.g.,
-                ['eu-ai-act-high-risk', 'iso-42001']). Required and must
-                be non-empty. Use TrustModelClient.frameworks.list(domain=...)
-                to discover available slugs.
+                ``['hipaa', 'onc-health-it']``). Optional as of 3.2.2 —
+                when omitted or empty, auto_init resolves the full set of
+                active frameworks for ``domain`` via the API. Pre-3.2.2
+                this arg was required (chicken-and-egg for P4d — you
+                needed to call ``frameworks.list()`` first, which needed
+                auto_init to have already run).
         service_name: Logical service name for this application.
         environment: One of 'local', 'qa', 'production'.
         base_url: Explicit base URL (overrides environment).
@@ -65,26 +68,87 @@ def auto_init(
         List of instrumentor names that were successfully installed.
 
     Raises:
-        ValueError: If `domain` is empty or `frameworks` is empty/missing.
+        ValueError: If `domain` is empty.
     """
     global _initialized, _tracer_provider
 
     if not domain:
         raise ValueError("auto_init() requires a non-empty 'domain' argument.")
-    if not frameworks:
-        raise ValueError(
-            "auto_init() requires a non-empty 'frameworks' list. "
-            "Use TrustModelClient.frameworks.list(domain=...) to discover slugs."
+
+    # TRUS-1556 P4d: resolve frameworks server-side when the caller
+    # can't yet enumerate them. Failure here is soft — we log and
+    # continue with a minimal empty list so telemetry still starts;
+    # missing frameworks only degrade downstream compliance-tag
+    # matching, they don't break capture.
+    resolved_frameworks: List[str] = list(frameworks) if frameworks else []
+    if not resolved_frameworks:
+        resolved_frameworks = _resolve_default_frameworks(
+            api_key=api_key,
+            domain=domain,
+            environment=environment,
+            base_url=base_url,
         )
+        if resolved_frameworks:
+            logger.info(
+                "TrustModel telemetry: auto-resolved %d framework(s) for domain=%s",
+                len(resolved_frameworks),
+                domain,
+            )
+        else:
+            logger.warning(
+                "TrustModel telemetry: no frameworks resolved for domain=%s "
+                "(compliance-tag matching will be no-op). Pass frameworks=[...] "
+                "explicitly to override.",
+                domain,
+            )
 
     if _initialized:
         logger.debug("TrustModel telemetry already initialized, skipping.")
         return []
 
     try:
-        return _do_init(api_key, agent_id, domain, frameworks, service_name, environment, base_url)
+        return _do_init(
+            api_key,
+            agent_id,
+            domain,
+            resolved_frameworks,
+            service_name,
+            environment,
+            base_url,
+        )
     except Exception:
         logger.debug("TrustModel telemetry: auto_init failed", exc_info=True)
+        return []
+
+
+def _resolve_default_frameworks(
+    *,
+    api_key: str,
+    domain: str,
+    environment: str,
+    base_url: Optional[str],
+) -> List[str]:
+    """Fetch the active frameworks for ``domain`` from the API.
+
+    Uses a fresh ``TrustModelClient`` rather than a shared instance so
+    a failed HTTP call can't leak state or force the caller to catch
+    ``TrustModelError``. Returns ``[]`` on any failure — the caller
+    treats that as "no frameworks" and continues.
+    """
+    try:
+        from ..client import TrustModelClient  # local import: telemetry extra may be sparse
+    except Exception:
+        return []
+    try:
+        client = TrustModelClient(
+            api_key=api_key,
+            base_url=base_url,
+            environment=environment,
+        )
+        frameworks = client.frameworks.list(domain=domain)
+        return [f.slug for f in frameworks if getattr(f, "slug", None)]
+    except Exception:
+        logger.debug("TrustModel telemetry: framework resolve failed", exc_info=True)
         return []
 
 

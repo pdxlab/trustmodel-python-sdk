@@ -21,6 +21,7 @@ abstraction.
 from __future__ import annotations
 
 import logging
+import warnings
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from ..exceptions import EdgeUnreachableError, ValidationError
@@ -43,6 +44,22 @@ _EDGE_TIMEOUT_SECONDS = 5.0
 
 _VALID_FAIL_MODES = ("closed", "open")
 
+# TRUS-1556 P2 breaking-change sentinel. The old ``policy_name="default"``
+# default silently routes uncovered actions through whatever the org's
+# ``default`` row happens to say — historically allow-all. 3.2.2 warns
+# when the caller relies on the default; 3.3 will remove it entirely
+# (see docs/migrating-to-3.3.md). Sentinel object rather than the
+# string ``"default"`` so we can distinguish "explicitly passed
+# 'default'" from "omitted and defaulted".
+_POLICY_NAME_UNSET = object()
+
+_DEPRECATION_MSG = (
+    "guardrails.decide(): omitting policy_name is deprecated and "
+    "will be a hard error in trustmodel 3.3. Pass an explicit "
+    'policy_name="..." (or "default" if you really want the '
+    "org's default policy). See docs/migrating-to-3.3.md."
+)
+
 
 class GuardrailsEndpoint:
     """Runtime decide-API wrapper.
@@ -53,6 +70,58 @@ class GuardrailsEndpoint:
 
     def __init__(self, client: TrustModelClient) -> None:
         self._client = client
+
+    def bound_policy(self, *, slug: str) -> Dict[str, Any]:
+        """Fetch the policy that would apply to a governed agent's calls.
+
+        Backed by ``GET /api/v1/guardrails/agents/{slug}/policy/`` on
+        aurora (TRUS-1556 S1). Returns the agent envelope + the primary
+        policy body + a summary of all active policies in the org so
+        callers can build a picker UI without a second request.
+
+        Args:
+            slug: The agent's slug within the caller's organization.
+
+        Returns:
+            Dict shaped as::
+
+                {
+                    "agent": {"slug": ..., "name": ..., "is_active": true},
+                    "policy": {
+                        "policy_name": "...",
+                        "policy_yaml": "...",
+                        "is_active": true,
+                        "published_at": "...",
+                        "updated_at": "...",
+                        "rule_count": 37,
+                        "default_action": "deny" | None,
+                    },
+                    "available_policies": [{...}, ...],
+                }
+
+        Raises:
+            APIError with ``status_code=404`` when the agent or the org's
+            policy set is missing. Distinguish by inspecting the
+            response body's ``error`` key (``"agent_not_found"`` vs
+            ``"no_policy_loaded"``).
+
+        Backend flag: this endpoint is 404 when
+        ``AGP_ENABLE_POLICY_READBACK=False`` on aurora. That's a rollout
+        signal, not a bug — treat 404 with an empty body as "not
+        rolled out to this env yet".
+        """
+        if not slug:
+            raise ValidationError("bound_policy() requires a non-empty slug")
+        path = f"/api/v1/guardrails/agents/{slug}/policy/"
+        response = self._client.get(path)
+        # ``client.get`` returns the parsed body directly (post-P4b, may be
+        # a list — but this endpoint always returns a dict, so we cast to
+        # dict defensively rather than assuming shape).
+        if not isinstance(response, dict):
+            raise ValidationError(
+                f"aurora returned unexpected shape for {path!r}: {type(response).__name__}"
+            )
+        return response
 
     def _edge_transport(self) -> Optional[RuntimeTransport]:
         """Lazy edge transport.
@@ -102,7 +171,7 @@ class GuardrailsEndpoint:
         subject: Optional[str] = None,
         subject_attrs: Optional[Mapping[str, Any]] = None,
         agent_id: Optional[str] = None,
-        policy_name: str = "default",
+        policy_name: Any = _POLICY_NAME_UNSET,
     ) -> Decision:
         """Decide whether to allow / deny / redact a tool call.
 
@@ -145,6 +214,27 @@ class GuardrailsEndpoint:
         """
         if not tool:
             raise ValidationError("guardrails.decide(): `tool` is required")
+
+        # TRUS-1556 P2: warn on implicit policy_name; 3.3 will make this
+        # a ValidationError. Compute the effective name here so the rest
+        # of the function still sees a string.
+        if policy_name is _POLICY_NAME_UNSET:
+            warnings.warn(
+                _DEPRECATION_MSG,
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            resolved_policy_name = "default"
+        elif not isinstance(policy_name, str):
+            raise ValidationError(
+                "guardrails.decide(): policy_name must be a string"
+            )
+        elif not policy_name.strip():
+            raise ValidationError(
+                "guardrails.decide(): policy_name must not be empty"
+            )
+        else:
+            resolved_policy_name = policy_name
 
         args_dict: Dict[str, Any] = dict(args) if args is not None else {}
         edge = self._edge_transport()
@@ -199,7 +289,7 @@ class GuardrailsEndpoint:
                 args=args_dict,
                 subject=subject,
                 agent_id=agent_id,
-                policy_name=policy_name,
+                policy_name=resolved_policy_name,
             )
             raw = aurora.post("/api/v1/guardrails/check", body, timeout=self._client._timeout)
             return _decision_from_aurora(raw)

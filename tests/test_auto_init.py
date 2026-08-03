@@ -83,6 +83,78 @@ class TestAutoInit:
         )
         assert second == []
 
+    # --- TRUS-1556 P4d: auto_init no longer requires frameworks --------
+
+    def test_frameworks_optional_when_resolver_returns_list(self):
+        """No frameworks passed → auto_init hits the API to resolve them."""
+        from trustmodel.telemetry import auto_init as auto_init_fn
+
+        fake_resolve = MagicMock(return_value=["hipaa", "onc-health-it"])
+        with patch(
+            "trustmodel.telemetry.auto_init._resolve_default_frameworks",
+            fake_resolve,
+        ), patch(
+            "trustmodel.telemetry.auto_init._do_init",
+            return_value=[],
+        ) as mock_do_init:
+            auto_init_fn(
+                api_key="tm-test",
+                agent_id="test-agent",
+                domain="healthcare",
+                # frameworks= intentionally omitted
+            )
+        # Resolver was called with the caller's inputs.
+        assert fake_resolve.called
+        # _do_init received the resolved list.
+        assert mock_do_init.call_args[0][3] == ["hipaa", "onc-health-it"]
+
+    def test_frameworks_optional_when_resolver_returns_empty(self):
+        """Resolver fails / returns empty → auto_init continues with []."""
+        from trustmodel.telemetry import auto_init as auto_init_fn
+
+        with patch(
+            "trustmodel.telemetry.auto_init._resolve_default_frameworks",
+            MagicMock(return_value=[]),
+        ), patch(
+            "trustmodel.telemetry.auto_init._do_init",
+            return_value=[],
+        ) as mock_do_init:
+            result = auto_init_fn(
+                api_key="tm-test",
+                agent_id="test-agent",
+                domain="general_ai",
+            )
+        # Doesn't raise. _do_init still called (with empty frameworks).
+        assert result == []
+        assert mock_do_init.call_args[0][3] == []
+
+    def test_explicit_frameworks_skip_resolver(self):
+        """When caller passes frameworks, resolver is NOT called."""
+        from trustmodel.telemetry import auto_init as auto_init_fn
+
+        fake_resolve = MagicMock(return_value=["should-not-be-used"])
+        with patch(
+            "trustmodel.telemetry.auto_init._resolve_default_frameworks",
+            fake_resolve,
+        ), patch(
+            "trustmodel.telemetry.auto_init._do_init",
+            return_value=[],
+        ) as mock_do_init:
+            auto_init_fn(
+                api_key="tm-test",
+                agent_id="test-agent",
+                domain="general_ai",
+                frameworks=["nist-ai-rmf"],
+            )
+        assert not fake_resolve.called
+        assert mock_do_init.call_args[0][3] == ["nist-ai-rmf"]
+
+    def test_empty_domain_still_raises(self):
+        """Domain remains required — this is not part of the P4d relaxation."""
+        from trustmodel.telemetry import auto_init as auto_init_fn
+        with pytest.raises(ValueError, match="domain"):
+            auto_init_fn(api_key="tm-test", agent_id="a", domain="")
+
 
 class TestDoInitEndpoints:
     """Test that _do_init passes correct endpoint and headers to OTLPSpanExporter."""

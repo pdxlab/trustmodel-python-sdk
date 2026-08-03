@@ -5,6 +5,64 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [3.2.2]
+
+### Deprecated
+- **Omitting `policy_name` on `client.guardrails.decide()` is now
+  deprecated** — the SDK emits a `DeprecationWarning` when the kwarg is
+  not passed. The legacy behaviour (falls back to the org's `"default"`
+  policy) still works this release, but 3.3 will make omission a
+  `ValidationError`. Update calls to pass an explicit `policy_name=`.
+  See `docs/migrating-to-3.3.md`. (TRUS-1556 P2 SDK breaking-change
+  runway.)
+
+### Fixed
+- **`client.get()` on an endpoint that returns HTML now raises a clear
+  `APIError`** instead of a confusing `ValueError` inside
+  `_handle_response`. The SDK detects `Content-Type: text/html` (typical
+  Django default-404 / browsable-API pages) and surfaces a diagnostic
+  with the first 300 chars of the body + the request URL. Every request
+  also force-sets `Accept: application/json` at send-time, so a session
+  header monkeypatch can't cause content negotiation to pick HTML.
+  (TRUS-1556 P4c.)
+- **`auto_init()` no longer requires `frameworks=[...]`.** Omitting the
+  arg (or passing `None`/`[]`) now auto-resolves the full active
+  frameworks list for the given `domain` from the API. Pre-3.2.2 this
+  was a chicken-and-egg — `frameworks.list()` was the only way to
+  discover slugs, but auto_init had to already be running for its side
+  effects. If the resolve fails (offline / auth / 500), telemetry still
+  starts with `frameworks=[]` and a warning is logged; compliance-tag
+  matching becomes a no-op but capture stays alive. (TRUS-1556 P4d.)
+
+### Added
+- New helper: `client.guardrails.bound_policy(slug="...")` — wraps
+  `GET /api/v1/guardrails/agents/{slug}/policy/` (TRUS-1556 S1 backend).
+  Returns the agent envelope + primary policy (YAML + parsed
+  `default_action`) + all active policies in the org. Backend endpoint
+  is gated on `AGP_ENABLE_POLICY_READBACK`; when off, the SDK sees 404.
+
+## [3.2.1]
+
+### Fixed
+- **`X-Organization-ID` header now attached to every request** when the
+  caller supplies `organization_id=` (constructor) or
+  `TRUSTMODEL_ORGANIZATION_ID` (environment). Aurora requires this header
+  post-TRUS-1395 tenant scoping; without it every call 400s. Callers who
+  don't need an org (edge-only, admin) get the same pre-3.2.0 behaviour
+  since the header is only added when a value is present. (TRUS-1556 P4a.)
+- **`_handle_response` now preserves list vs dict** from the JSON body
+  instead of coercing everything through `dict(response_data)`. Array-
+  returning endpoints (e.g. `/api/agent-evaluation/frameworks/`) used to
+  raise `ValueError` because `dict([{...}, {...}])` expects 2-tuples;
+  they now return a `list` as the server sent. Primitive scalar bodies
+  are wrapped as `{"data": ...}` so `.get()` on the result stays safe.
+  (TRUS-1556 P4b.)
+
+### Changed
+- `TrustModelClient._request` return annotation widened to
+  `Union[Dict[str, Any], List[Any]]` to reflect P4b's shape passthrough.
+- `TrustModelClient(...)` gains a new optional `organization_id=` kwarg.
+
 ## [## [Unreleased]]
 
 ### Added
