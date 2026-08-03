@@ -5,7 +5,7 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [3.2.2]
+## [## [Unreleased]]
 
 ### Deprecated
 - **Omitting `policy_name` on `client.guardrails.decide()` is now
@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   (TRUS-1556 P4c.)
 - **`auto_init()` no longer requires `frameworks=[...]`.** Omitting the
   arg (or passing `None`/`[]`) now auto-resolves the full active
-  frameworks list for the given `domain` from the API. Pre-3.2.2 this
+  frameworks list for the given `domain` from the API. Pre-## [Unreleased] this
   was a chicken-and-egg — `frameworks.list()` was the only way to
   discover slugs, but auto_init had to already be running for its side
   effects. If the resolve fails (offline / auth / 500), telemetry still
