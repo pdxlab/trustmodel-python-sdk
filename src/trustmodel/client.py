@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, cast
 from urllib.parse import urljoin
 
 import requests
@@ -506,21 +506,31 @@ class TrustModelClient:
             error_code=error_code,
         )
 
+    # ── public HTTP wrappers ──────────────────────────────────────────────
+    #
+    # ``_request`` / ``_handle_response`` return ``Union[Dict, List]`` so
+    # top-level array bodies (fleet listings, decisions feed) survive
+    # deserialization. Every caller of the four wrappers below (see
+    # ``endpoints/*.py``) still assumes a dict — they use ``**client.get(...)``
+    # or ``.get(field)`` chains — so we keep the wrapper signature as
+    # ``Dict[str, Any]`` and cast at this boundary. Endpoints that need
+    # array shapes should call ``_request`` directly (or a future
+    # ``.get_list()`` helper) instead of round-tripping through here.
     def get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Make a GET request."""
-        return self._request("GET", endpoint, params=params)
+        """Make a GET request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("GET", endpoint, params=params))
 
     def post(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Make a POST request."""
-        return self._request("POST", endpoint, data=data)
+        """Make a POST request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("POST", endpoint, data=data))
 
     def put(self, endpoint: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Make a PUT request."""
-        return self._request("PUT", endpoint, data=data)
+        """Make a PUT request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("PUT", endpoint, data=data))
 
     def delete(self, endpoint: str) -> Dict[str, Any]:
-        """Make a DELETE request."""
-        return self._request("DELETE", endpoint)
+        """Make a DELETE request. Returns the JSON body as a dict."""
+        return cast(Dict[str, Any], self._request("DELETE", endpoint))
 
     def ping(self) -> bool:
         """
