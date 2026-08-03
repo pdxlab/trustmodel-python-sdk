@@ -364,9 +364,7 @@ class TrustModelClient:
 
         return self._handle_response(response)
 
-    def _handle_response(
-        self, response: requests.Response
-    ) -> Union[Dict[str, Any], List[Any]]:
+    def _handle_response(self, response: requests.Response) -> Union[Dict[str, Any], List[Any]]:
         """
         Handle the API response and raise appropriate exceptions for errors.
 
@@ -393,7 +391,9 @@ class TrustModelClient:
         # every step so this diagnostic never masks the real assertion.
         raw_headers = getattr(response, "headers", None) or {}
         try:
-            content_type_raw = raw_headers.get("Content-Type") if hasattr(raw_headers, "get") else ""
+            content_type_raw = (
+                raw_headers.get("Content-Type") if hasattr(raw_headers, "get") else ""
+            )
         except Exception:
             content_type_raw = ""
         content_type = str(content_type_raw or "").lower()

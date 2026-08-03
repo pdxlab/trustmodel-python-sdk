@@ -533,7 +533,12 @@ class TestBoundPolicy:
         expected = self._response(
             available_policies=[
                 {"policy_name": "default", "rule_count": 2, "is_active": True, "updated_at": "..."},
-                {"policy_name": "xspan-sam-policy", "rule_count": 37, "is_active": True, "updated_at": "..."},
+                {
+                    "policy_name": "xspan-sam-policy",
+                    "rule_count": 37,
+                    "is_active": True,
+                    "updated_at": "...",
+                },
             ]
         )
         mock_request.return_value = _http_response(200, expected)
@@ -582,6 +587,7 @@ class TestPolicyNameDeprecation:
         mock_post.return_value = _http_response(200, _aurora_response())
         client = trustmodel.TrustModelClient(api_key="tm-test-key")
         import warnings as _w
+
         with _w.catch_warnings():
             _w.simplefilter("error")  # any warning becomes an exception
             client.guardrails.decide(
@@ -614,6 +620,7 @@ class TestPolicyNameDeprecation:
         mock_post.return_value = _http_response(200, _aurora_response())
         client = trustmodel.TrustModelClient(api_key="tm-test-key")
         import warnings as _w
+
         with _w.catch_warnings():
             _w.simplefilter("ignore", DeprecationWarning)
             client.guardrails.decide(tool="email.send", agent_id="a1")

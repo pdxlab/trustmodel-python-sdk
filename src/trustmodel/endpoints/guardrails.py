@@ -226,13 +226,9 @@ class GuardrailsEndpoint:
             )
             resolved_policy_name = "default"
         elif not isinstance(policy_name, str):
-            raise ValidationError(
-                "guardrails.decide(): policy_name must be a string"
-            )
+            raise ValidationError("guardrails.decide(): policy_name must be a string")
         elif not policy_name.strip():
-            raise ValidationError(
-                "guardrails.decide(): policy_name must not be empty"
-            )
+            raise ValidationError("guardrails.decide(): policy_name must not be empty")
         else:
             resolved_policy_name = policy_name
 

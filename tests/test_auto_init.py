@@ -152,6 +152,7 @@ class TestAutoInit:
     def test_empty_domain_still_raises(self):
         """Domain remains required — this is not part of the P4d relaxation."""
         from trustmodel.telemetry import auto_init as auto_init_fn
+
         with pytest.raises(ValueError, match="domain"):
             auto_init_fn(api_key="tm-test", agent_id="a", domain="")
 
