@@ -116,3 +116,13 @@ class AgentCertVerification(BaseModel):
     reason: Optional[str] = Field(
         default=None, description="Failure reason when not found (e.g. 'no_certificate')"
     )
+    # Offline verification (TRUS-1575) — populated by client-side chain checks.
+    transparency_url: Optional[str] = Field(
+        default=None, description="Transparency-log URL read from the cert (offline verify)"
+    )
+    chain_verified: Optional[bool] = Field(
+        default=None, description="Offline: leaf chains to the TrustModel Agent Trust Root"
+    )
+    offline: Optional[bool] = Field(
+        default=None, description="True when produced by offline SDK verification (no server call)"
+    )
