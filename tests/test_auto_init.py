@@ -4,6 +4,7 @@ Tests for trustmodel.telemetry — auto_init, instrumentors, and flush.
 Skipped entirely if telemetry extras aren't installed.
 """
 
+from importlib import import_module
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,7 +20,10 @@ pytestmark = pytest.mark.skipif(not HAS_TELEMETRY, reason="trustmodel[telemetry]
 
 
 def _reset():
-    import trustmodel.telemetry.auto_init as mod
+    # The telemetry package exports a function named ``auto_init``; importing
+    # the dotted name can therefore resolve that attribute instead of the
+    # submodule. Import the module explicitly so its process-global state resets.
+    mod = import_module("trustmodel.telemetry.auto_init")
 
     mod._initialized = False
     mod._tracer_provider = None
@@ -221,6 +225,107 @@ class TestDoInitEndpoints:
                 "invalid_env",
                 None,
             )
+
+
+class TestDoInitObserveDualExport:
+    def setup_method(self):
+        _reset()
+
+    def _run(
+        self,
+        *,
+        observe_endpoint=None,
+        observe_headers=None,
+        observe_enabled=False,
+        otlp_side_effect=None,
+    ):
+        from opentelemetry.sdk.trace import TracerProvider
+
+        from trustmodel.telemetry.auto_init import _do_init
+
+        provider = TracerProvider()
+        added = []
+        mock_otlp = MagicMock()
+        if otlp_side_effect is not None:
+            mock_otlp.side_effect = otlp_side_effect
+
+        with patch(
+            "opentelemetry.trace.get_tracer_provider",
+            return_value=provider,
+        ), patch.object(
+            provider,
+            "add_span_processor",
+            side_effect=added.append,
+        ), patch(
+            "opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter",
+            mock_otlp,
+        ), patch(
+            "opentelemetry.sdk.trace.export.BatchSpanProcessor",
+            side_effect=lambda exporter: ("BSP", exporter),
+        ), patch(
+            "trustmodel.telemetry._instrumentors.install_instrumentors",
+            return_value=[],
+        ):
+            _do_init(
+                "tm-test",
+                "agent-1",
+                "general_ai",
+                ["eu-ai-act"],
+                "default",
+                "production",
+                None,
+                observe_endpoint,
+                observe_headers,
+                observe_enabled,
+            )
+        return added, mock_otlp
+
+    def test_endpoint_without_explicit_opt_in_remains_disabled(self):
+        added, mock_otlp = self._run(observe_endpoint="https://acme.service-now.com/otel/v1/traces")
+        assert len(added) == 1
+        assert mock_otlp.call_count == 1
+
+    def test_enabled_collector_uses_independent_processor(self):
+        added, mock_otlp = self._run(
+            observe_endpoint="https://acme.service-now.com/otel/v1/traces",
+            observe_headers={"Authorization": "Bearer sn-secret"},
+            observe_enabled=True,
+        )
+        assert len(added) == 2
+        assert mock_otlp.call_count == 2
+        observe_kwargs = mock_otlp.call_args_list[1].kwargs
+        assert observe_kwargs == {
+            "endpoint": "https://acme.service-now.com/otel/v1/traces",
+            "headers": {"Authorization": "Bearer sn-secret"},
+        }
+        _, wrapped_observe = added[1]
+        assert wrapped_observe._agent_id == "agent-1"
+
+    @pytest.mark.parametrize(
+        "endpoint,headers",
+        [
+            ("http://acme.service-now.com/otel/v1/traces", {}),
+            ("https://user:secret@acme.service-now.com/otel/v1/traces", {}),
+            ("https://acme.service-now.com/otel/v1/traces", {"Host": "evil"}),
+        ],
+    )
+    def test_invalid_observe_configuration_cannot_break_gateway_export(self, endpoint, headers):
+        added, mock_otlp = self._run(
+            observe_endpoint=endpoint,
+            observe_headers=headers,
+            observe_enabled=True,
+        )
+        assert len(added) == 1
+        assert mock_otlp.call_count == 1
+
+    def test_observe_constructor_failure_isolated_from_gateway(self):
+        added, mock_otlp = self._run(
+            observe_endpoint="https://acme.service-now.com/otel/v1/traces",
+            observe_enabled=True,
+            otlp_side_effect=[MagicMock(), RuntimeError("collector unavailable")],
+        )
+        assert len(added) == 1
+        assert mock_otlp.call_count == 2
 
 
 class TestInstallInstrumentors:
