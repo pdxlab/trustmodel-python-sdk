@@ -64,6 +64,14 @@ def _extract_error_code(exc: APIError) -> Optional[str]:
     Handles both the legacy flat ``code`` string and the DRF-serializer
     flattened ``code`` list. Falls back to ``exc.response`` when the
     client-level ``exc.error_code`` didn't preserve the list shape.
+
+    Edge cases that intentionally return ``None`` (caller must fall
+    through to raising the plain ``APIError``):
+      * empty string ``""`` — degenerate legacy body
+      * ``[""]`` — degenerate DRF body
+      * ``[]`` / non-string first element — malformed body
+    None of the ``_MINT_ERROR_CODE_TO_EXC`` keys are empty, so a ``""``
+    lookup misses the routing table and falls through anyway.
     """
     # ``raw`` is typed ``Any`` because the two source shapes disagree:
     # ``APIError.error_code`` is declared ``Optional[str]`` (legacy handler
@@ -145,9 +153,12 @@ class AgentCertEndpoint:
             response = self._client.post(_ISSUE_PATH, data=data)
         except APIError as exc:
             code = _extract_error_code(exc)
-            typed = _MINT_ERROR_CODE_TO_EXC.get(code or "")
-            if typed is not None:
-                raise typed(
+            # ``exc_class`` (was ``typed`` — shadowed the ``typing`` module
+            # name and read poorly at a glance). None-safe: unknown / empty
+            # codes miss the routing table and fall through to ``raise``.
+            exc_class = _MINT_ERROR_CODE_TO_EXC.get(code or "")
+            if exc_class is not None:
+                raise exc_class(
                     exc.message,
                     status_code=exc.status_code,
                     response=exc.response,
