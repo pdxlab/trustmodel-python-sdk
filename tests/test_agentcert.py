@@ -136,9 +136,7 @@ class TestIssueMintErrorRouting:
         # from ``response_data["code"]`` — could be str OR list, depending
         # on whether the body came from the legacy handler or the DRF
         # serializer path. Mirror both.
-        return APIError(
-            message, status_code=status, response=response, error_code=code
-        )
+        return APIError(message, status_code=status, response=response, error_code=code)
 
     def test_invalid_run_type_flat_code_shape(self):
         client = MagicMock()
@@ -222,8 +220,7 @@ class TestIssueMintErrorRouting:
     def test_apierror_without_code_falls_through(self):
         client = MagicMock()
         client.post.side_effect = self._raise_apierror(
-            code=None, response={"detail": "Server error"}, status=500,
-            message="Server error"
+            code=None, response={"detail": "Server error"}, status=500, message="Server error"
         )
         endpoint = AgentCertEndpoint(client)
         with pytest.raises(APIError) as exc:
