@@ -18,7 +18,7 @@ Contract: agentcert/docs/api-v0.md. Ticket: TRUS-1228 (EPIC TRUS-1219).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ..exceptions import (
     AgentCertInvalidRunTypeError,
@@ -65,7 +65,12 @@ def _extract_error_code(exc: APIError) -> Optional[str]:
     flattened ``code`` list. Falls back to ``exc.response`` when the
     client-level ``exc.error_code`` didn't preserve the list shape.
     """
-    raw = exc.error_code
+    # ``raw`` is typed ``Any`` because the two source shapes disagree:
+    # ``APIError.error_code`` is declared ``Optional[str]`` (legacy handler
+    # shape), but the DRF ValidationError body arrives with ``code`` as a
+    # single-element list. Both survive here — the isinstance checks below
+    # narrow at runtime.
+    raw: Any = exc.error_code
     if raw is None and isinstance(exc.response, dict):
         raw = exc.response.get("code")
     if isinstance(raw, str) and raw:
