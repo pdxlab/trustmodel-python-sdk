@@ -5,6 +5,22 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [3.3.0]
+
+### Added
+- **Typed exceptions on `client.agentcert.issue()`** — the mint endpoint
+  now emits stable 400 codes (TRUS-1643), and the SDK routes them to
+  three subclasses of `APIError`: `AgentCertInvalidRunTypeError`
+  (`invalid_run_type_for_agentcert` — run isn't an agent-evaluation-run
+  or agentic-trace-run), `AgentCertRunNotCompletedError`
+  (`run_not_completed_for_agentcert` — run hasn't reached
+  `status=completed` yet), and `EvaluationNotFoundError`
+  (`evaluation_run_not_found` — run id isn't visible in the caller's
+  org). Both DRF field-flattened (`code: [str]`) and legacy flat
+  (`code: str`) body shapes are handled. Backwards-compatible — every
+  new class is-a `APIError`, so existing `except APIError:` sites keep
+  working unchanged.
+
 ## [3.2.2]
 
 ### Deprecated

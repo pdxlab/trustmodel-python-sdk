@@ -13,7 +13,12 @@ import pytest
 
 import trustmodel
 from trustmodel.endpoints.agentcert import AgentCertEndpoint
-from trustmodel.exceptions import APIError
+from trustmodel.exceptions import (
+    AgentCertInvalidRunTypeError,
+    AgentCertRunNotCompletedError,
+    APIError,
+    EvaluationNotFoundError,
+)
 from trustmodel.models.agentcert import AgentCertificate, AgentCertVerification
 
 
@@ -116,6 +121,126 @@ class TestIssue:
         endpoint = AgentCertEndpoint(MagicMock())
         with pytest.raises(ValueError):
             endpoint.issue(ans_name="", evaluation_run_id=1)
+
+
+class TestIssueMintErrorRouting:
+    """TRUS-1643 — stable mint 400 codes route to typed exceptions.
+
+    The gateway emits both a legacy flat ``code`` string and, from the
+    DRF serializer path, a flattened ``{"field": [...], "code": [...]}``.
+    Both shapes are covered here.
+    """
+
+    def _raise_apierror(self, *, code, response, status=400, message="bad request"):
+        # error_code is what the client-side ``_handle_response`` extracts
+        # from ``response_data["code"]`` — could be str OR list, depending
+        # on whether the body came from the legacy handler or the DRF
+        # serializer path. Mirror both.
+        return APIError(message, status_code=status, response=response, error_code=code)
+
+    def test_invalid_run_type_flat_code_shape(self):
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code="invalid_run_type_for_agentcert",
+            response={
+                "error": "That run type cannot be certified as an agent.",
+                "code": "invalid_run_type_for_agentcert",
+            },
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(AgentCertInvalidRunTypeError) as exc:
+            endpoint.issue(ans_name="a.b", evaluation_run_id=1)
+        assert exc.value.status_code == 400
+        assert exc.value.error_code == "invalid_run_type_for_agentcert"
+        # Still catchable as APIError (backwards-compat).
+        assert isinstance(exc.value, APIError)
+
+    def test_invalid_run_type_drf_flattened_list_shape(self):
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code=["invalid_run_type_for_agentcert"],
+            response={
+                "evaluation_run_id": ["That run type cannot be certified."],
+                "code": ["invalid_run_type_for_agentcert"],
+            },
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(AgentCertInvalidRunTypeError) as exc:
+            endpoint.issue(ans_name="a.b", evaluation_run_id=1)
+        # Normalised to the plain-string code even though the client
+        # passed a list.
+        assert exc.value.error_code == "invalid_run_type_for_agentcert"
+
+    def test_run_not_completed(self):
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code=["run_not_completed_for_agentcert"],
+            response={
+                "evaluation_run_id": ["Run has not completed yet."],
+                "code": ["run_not_completed_for_agentcert"],
+            },
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(AgentCertRunNotCompletedError) as exc:
+            endpoint.issue(ans_name="a.b", evaluation_run_id=1)
+        assert exc.value.error_code == "run_not_completed_for_agentcert"
+
+    def test_evaluation_run_not_found_from_400(self):
+        # TRUS-1643 emits this as a 400 (validator-level), not a 404 —
+        # cover the 400 path explicitly.
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code=["evaluation_run_not_found"],
+            response={
+                "evaluation_run_id": ["Not visible in this organization."],
+                "code": ["evaluation_run_not_found"],
+            },
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(EvaluationNotFoundError) as exc:
+            endpoint.issue(ans_name="a.b", evaluation_run_id=1)
+        assert exc.value.error_code == "evaluation_run_not_found"
+
+    def test_unmapped_code_falls_through_as_apierror(self):
+        # e.g. legacy ``issuance_failed`` — no typed class, should still
+        # raise a plain APIError.
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code="issuance_failed",
+            response={"error": "boom", "code": "issuance_failed"},
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(APIError) as exc:
+            endpoint.issue(ans_name="a.b", evaluation_run_id=1)
+        # Should NOT be one of the typed subclasses.
+        assert not isinstance(exc.value, AgentCertInvalidRunTypeError)
+        assert not isinstance(exc.value, AgentCertRunNotCompletedError)
+        assert exc.value.error_code == "issuance_failed"
+
+    def test_apierror_without_code_falls_through(self):
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code=None, response={"detail": "Server error"}, status=500, message="Server error"
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(APIError) as exc:
+            endpoint.issue(ans_name="a.b", evaluation_run_id=1)
+        assert not isinstance(exc.value, AgentCertInvalidRunTypeError)
+
+    def test_typed_exception_preserves_response_body(self):
+        # Consumers may want to inspect the DRF field-level error list.
+        client = MagicMock()
+        body = {
+            "evaluation_run_id": ["Run has not completed yet."],
+            "code": ["run_not_completed_for_agentcert"],
+        }
+        client.post.side_effect = self._raise_apierror(
+            code=["run_not_completed_for_agentcert"], response=body
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(AgentCertRunNotCompletedError) as exc:
+            endpoint.issue(ans_name="a.b", evaluation_run_id=1)
+        assert exc.value.response == body
 
 
 class TestVerify:

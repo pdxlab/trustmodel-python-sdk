@@ -71,7 +71,38 @@ class ModelNotFoundError(APIError):
 
 
 class EvaluationNotFoundError(APIError):
-    """Raised when a requested evaluation is not found."""
+    """Raised when a requested evaluation is not found.
+
+    TRUS-1643: also raised by ``client.agentcert.issue()`` when the mint
+    endpoint returns 400 with ``code=evaluation_run_not_found`` (i.e. the
+    run id exists globally but not in the caller's org).
+    """
+
+    pass
+
+
+class AgentCertInvalidRunTypeError(APIError):
+    """Raised when ``client.agentcert.issue()`` targets a run whose ``run_type``
+    is not certifiable as an agent (TRUS-1643).
+
+    Only ``agent-evaluation-run`` and ``agentic-trace-run`` are accepted by
+    the mint endpoint; ``standard-run`` / ``leaderboard-run`` /
+    ``data-scan-run`` / ``rag-corpus-run`` all raise this error. Callers
+    should catch this to surface a "pick an Agent Evaluation run"
+    message rather than a generic 400.
+    """
+
+    pass
+
+
+class AgentCertRunNotCompletedError(APIError):
+    """Raised when ``client.agentcert.issue()`` targets an eval run that has
+    not reached ``status=completed`` yet (TRUS-1643).
+
+    The mint endpoint requires a terminal-successful run so the score
+    snapshot is stable. Callers should wait for the run to complete (or
+    poll) before retrying.
+    """
 
     pass
 
