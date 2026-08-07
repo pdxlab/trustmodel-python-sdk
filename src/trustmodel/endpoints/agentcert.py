@@ -20,7 +20,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from ..exceptions import APIError
+from ..exceptions import (
+    AgentCertInvalidRunTypeError,
+    AgentCertRunNotCompletedError,
+    APIError,
+    EvaluationNotFoundError,
+)
 from ..models.agentcert import AgentCertificate, AgentCertVerification
 
 if TYPE_CHECKING:
@@ -36,6 +41,38 @@ _VERIFY_PATH = "/v1/verify/{agent}/"
 # verify returns 404 (with a JSON body) when no cert exists for the agent —
 # a legitimate "not found" answer, surfaced as a result, not an exception.
 _NOT_FOUND_STATUS = 404
+
+# TRUS-1643 — mint 400 error codes → typed exception class. Two body
+# shapes exist in the wild:
+#   1. Legacy handler-emitted: ``{"error": "...", "code": "issuance_failed"}``
+#      (from ``AgentCertView`` catching ``IssuanceError``).
+#   2. DRF ValidationError-emitted (TRUS-1643): field-level shape —
+#      ``{"evaluation_run_id": ["..."], "code": ["invalid_run_type_for_agentcert"]}``.
+# The gateway ``code`` is either a plain string or a single-element list;
+# ``_extract_error_code`` normalises to a plain string so callers get a
+# stable typed exception either way.
+_MINT_ERROR_CODE_TO_EXC = {
+    "invalid_run_type_for_agentcert": AgentCertInvalidRunTypeError,
+    "run_not_completed_for_agentcert": AgentCertRunNotCompletedError,
+    "evaluation_run_not_found": EvaluationNotFoundError,
+}
+
+
+def _extract_error_code(exc: APIError) -> Optional[str]:
+    """Return the machine-parseable ``code`` from a mint 400 body, or None.
+
+    Handles both the legacy flat ``code`` string and the DRF-serializer
+    flattened ``code`` list. Falls back to ``exc.response`` when the
+    client-level ``exc.error_code`` didn't preserve the list shape.
+    """
+    raw = exc.error_code
+    if raw is None and isinstance(exc.response, dict):
+        raw = exc.response.get("code")
+    if isinstance(raw, str) and raw:
+        return raw
+    if isinstance(raw, list) and raw and isinstance(raw[0], str):
+        return raw[0]
+    return None
 
 
 class AgentCertEndpoint:
@@ -58,6 +95,12 @@ class AgentCertEndpoint:
         Calls ``POST /sdk/v1/agentcert/issue/`` (the API-key-authed wrapper).
         The org is derived from the API key server-side.
 
+        **Eligible run types (TRUS-1643):** the eval run must be an
+        ``agent-evaluation-run`` or ``agentic-trace-run`` in ``completed``
+        status. Standard model evals, leaderboard runs, data-scan runs, and
+        RAG corpus runs are rejected with a stable 400 error code so callers
+        can route the user back to picking a compatible run.
+
         Args:
             ans_name: Agent Naming Service binding (e.g. ``helpbot.cisco.com``).
             evaluation_run_id: Source eval run id (must belong to the org).
@@ -71,7 +114,14 @@ class AgentCertEndpoint:
 
         Raises:
             ValueError: ``ans_name`` or ``evaluation_run_id`` missing.
-            APIError: e.g. 400 issuance failed, 404 eval run not found/owned.
+            AgentCertInvalidRunTypeError: run's ``run_type`` isn't eligible
+                (TRUS-1643 — see the note above). Subclass of :class:`APIError`.
+            AgentCertRunNotCompletedError: run exists but hasn't reached
+                ``status=completed`` yet. Subclass of :class:`APIError`.
+            EvaluationNotFoundError: run id isn't visible in the caller's
+                org (or doesn't exist). Subclass of :class:`APIError`.
+            APIError: any other non-2xx (e.g. 400 issuance_failed,
+                500 internal_issuance_error, 429).
         """
         if not ans_name:
             raise ValueError("agentcert.issue(): `ans_name` is required")
@@ -86,7 +136,19 @@ class AgentCertEndpoint:
         if validity_days is not None:
             data["validity_days"] = validity_days
 
-        response = self._client.post(_ISSUE_PATH, data=data)
+        try:
+            response = self._client.post(_ISSUE_PATH, data=data)
+        except APIError as exc:
+            code = _extract_error_code(exc)
+            typed = _MINT_ERROR_CODE_TO_EXC.get(code or "")
+            if typed is not None:
+                raise typed(
+                    exc.message,
+                    status_code=exc.status_code,
+                    response=exc.response,
+                    error_code=code,
+                ) from exc
+            raise
         return AgentCertificate(**response)
 
     def verify(self, agent: str) -> AgentCertVerification:

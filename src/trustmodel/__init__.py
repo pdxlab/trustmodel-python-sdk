@@ -16,10 +16,13 @@ except ImportError:
 
 from .client import TrustModelClient
 from .exceptions import (
+    AgentCertInvalidRunTypeError,
+    AgentCertRunNotCompletedError,
     APIError,
     AuthenticationError,
     ConnectionValidationError,
     EdgeUnreachableError,
+    EvaluationNotFoundError,
     InsufficientCreditsError,
     RateLimitError,
     TrustModelError,
@@ -60,6 +63,9 @@ __all__ = [
     "InsufficientCreditsError",
     "ConnectionValidationError",
     "EdgeUnreachableError",
+    "EvaluationNotFoundError",
+    "AgentCertInvalidRunTypeError",
+    "AgentCertRunNotCompletedError",
     "Decision",
     "OAuthClientCredentials",
     "PKCEAuthorizationCode",
