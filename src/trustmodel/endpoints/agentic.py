@@ -115,6 +115,7 @@ class AgenticEndpoint:
         goal_achieved: Optional[bool] = None,
         frameworks: Optional[List[str]] = None,
         control_ids: Optional[List[str]] = None,
+        governed_agent: Optional[str] = None,
     ) -> AgenticEvaluation:
         """
         Evaluate an agent execution trace.
@@ -136,6 +137,13 @@ class AgenticEndpoint:
             control_ids: Optional list of control IDs to scope the compliance
                 evaluation. Defaults server-side to all controls of the
                 selected frameworks.
+            governed_agent: Optional GovernedAgent slug OR UUID to bind this
+                run to (TRUS-1640). When supplied, the resulting
+                ``ReportEvaluationRun`` is stamped with the FK so the agent's
+                badge / TrustScore history picks up this run. Must belong to
+                the caller's organization or the server returns HTTP 400
+                ``governed_agent_not_found``. When omitted, the run lands
+                standalone (pre-TRUS-1640 behavior).
 
         Returns:
             Evaluation creation response with run ID and status.
@@ -227,6 +235,11 @@ class AgenticEndpoint:
             eval_data["frameworks"] = frameworks
         if control_ids:
             eval_data["control_ids"] = control_ids
+        # TRUS-1640 — SDK peer of aurora-gateway PR #512. The BE resolves the
+        # supplied slug/UUID to a GovernedAgent and stamps the FK on create;
+        # omit when None so pre-1640 behavior (standalone runs) is preserved.
+        if governed_agent:
+            eval_data["governed_agent"] = governed_agent
 
         response = self._client.post("/sdk/v1/agentic/evaluate/", data=eval_data)
 
