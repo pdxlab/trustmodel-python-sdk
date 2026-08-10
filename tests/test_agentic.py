@@ -481,6 +481,76 @@ class TestAgenticEndpoint:
             assert "frameworks" not in eval_data
             assert "control_ids" not in eval_data
 
+    def test_evaluate_threads_governed_agent_kwarg_onto_request(
+        self,
+        client,
+        valid_json_file,
+        mock_pricing_response,
+        mock_credits_response,
+        mock_upload_url_response,
+        mock_evaluate_response,
+    ):
+        """TRUS-1640 SDK peer — the ``governed_agent`` kwarg is threaded onto
+        the create-evaluation request body so the aurora-gateway resolver
+        (aurora #512) can stamp ``ReportEvaluationRun.governed_agent_id`` and
+        the run binds to the agent's badge / TrustScore history."""
+        with patch.object(client, "get") as mock_get, patch.object(
+            client, "post"
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
+            "trustmodel.endpoints.agentic.tqdm"
+        ) as mock_tqdm:
+            mock_get.side_effect = [mock_pricing_response, mock_credits_response]
+            mock_post.side_effect = [mock_upload_url_response, mock_evaluate_response]
+            mock_put_response = Mock()
+            mock_put_response.raise_for_status = Mock()
+            mock_put.return_value = mock_put_response
+            mock_tqdm.return_value = MagicMock()
+
+            client.agentic.evaluate(
+                file_path=valid_json_file,
+                goal="test",
+                name="test",
+                agent_framework="langchain",
+                governed_agent="xspan-agent-edge",
+            )
+
+            eval_data = mock_post.call_args_list[1][1]["data"]
+            assert eval_data["governed_agent"] == "xspan-agent-edge"
+
+    def test_evaluate_omits_governed_agent_when_not_supplied(
+        self,
+        client,
+        valid_json_file,
+        mock_pricing_response,
+        mock_credits_response,
+        mock_upload_url_response,
+        mock_evaluate_response,
+    ):
+        """When ``governed_agent`` is omitted, the field must not appear on
+        the request body — preserves pre-TRUS-1640 behavior (run lands
+        standalone) for callers who don't opt in."""
+        with patch.object(client, "get") as mock_get, patch.object(
+            client, "post"
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
+            "trustmodel.endpoints.agentic.tqdm"
+        ) as mock_tqdm:
+            mock_get.side_effect = [mock_pricing_response, mock_credits_response]
+            mock_post.side_effect = [mock_upload_url_response, mock_evaluate_response]
+            mock_put_response = Mock()
+            mock_put_response.raise_for_status = Mock()
+            mock_put.return_value = mock_put_response
+            mock_tqdm.return_value = MagicMock()
+
+            client.agentic.evaluate(
+                file_path=valid_json_file,
+                goal="test",
+                name="test",
+                agent_framework="langchain",
+            )
+
+            eval_data = mock_post.call_args_list[1][1]["data"]
+            assert "governed_agent" not in eval_data
+
     def test_evaluate_jsonl_file(
         self,
         client,

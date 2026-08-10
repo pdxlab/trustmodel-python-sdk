@@ -5,6 +5,19 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [3.3.2]
+
+### Added
+- **`governed_agent` kwarg on `client.agentic.evaluate()`** — accept a
+  GovernedAgent slug (or UUID) so trace-upload runs bind to the caller's
+  agent on create. This is the SDK peer of aurora-gateway PR #512
+  (TRUS-1640): the BE resolves the value to an org-scoped
+  `GovernedAgent` and stamps `ReportEvaluationRun.governed_agent_id`
+  before dispatching the eval, so the agent's badge / TrustScore
+  history picks up the run instead of it landing standalone. Additive
+  and backwards-compatible — when omitted, the run lands standalone
+  exactly as in 3.3.1.
+
 ## [3.3.1]
 
 ### Added
