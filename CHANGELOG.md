@@ -16,9 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   before dispatching the eval, so the agent's badge / TrustScore
   history picks up the run instead of it landing standalone. Additive
   and backwards-compatible — when omitted, the run lands standalone
-  exactly as in 3.3.1.
+  exactly as in ## [Unreleased].
 
-## [3.3.1]
+## [## [Unreleased]]
 
 ### Added
 - **Typed exceptions on `client.agentcert.issue()`** — the mint endpoint
