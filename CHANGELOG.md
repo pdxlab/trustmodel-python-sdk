@@ -5,6 +5,21 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [Unreleased]
+
+### Added
+- **`validation_level` kwarg on `client.agentcert.issue()`** — request a
+  specific cert tier: `"DV"` (default, free) or `"OV"` (paid — requires
+  the org to have OV entitlement in the Marketplace plan AND the
+  `ans_name` to be organization-validated (`assurance_tier=OV`) in the
+  ANS registry). Callers who omit the kwarg get DV — wire body is
+  byte-identical to pre-1673, no visible change to existing code. OV
+  rejection surfaces on `exc.error_code` as one of three stable codes:
+  `unentitled_for_ov` (403 — plan doesn't include OV),
+  `validation_required` (403 — ans_name isn't OV-verified in
+  ans-registry), or `assurance_lookup_failed` (502 — ans-registry
+  unreachable, retriable). Peer of aurora-gateway TRUS-1673 Phase A.
+
 ## [3.3.2]
 
 ### Added
