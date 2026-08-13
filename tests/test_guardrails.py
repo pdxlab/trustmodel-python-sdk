@@ -363,6 +363,75 @@ class TestFieldTranslation:
         assert "tool" not in body
         assert "args" not in body
 
+    def test_edge_body_carries_policy_name_TRUS_1715(self):
+        """TRUS-1715 regression: ``policy_name`` must ride the Edge body,
+        not be silently dropped. Pre-fix, ``_build_edge_body`` didn't accept
+        the kwarg, so Edge resolved against its fallback ``default`` policy
+        regardless of what the caller passed. Reported by Praga @ xspan
+        after prod Edge traffic logged 41 decisions with 0 denies while
+        Aurora-direct probes matched the caller's requested policy."""
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            edge_url="http://edge.local:8080",
+        )
+        captured = {}
+
+        def capture(url, **kwargs):
+            captured.update(kwargs)
+            captured["url"] = url
+            return _http_response(200, _edge_response())
+
+        with patch.object(client._session, "post", side_effect=capture):
+            client.guardrails.decide(
+                tool="sam.reply",
+                args={"body": "hello"},
+                agent_id="sam-agent",
+                policy_name="xspan-sam-policy",
+            )
+
+        body = captured["json"]
+        assert body["policy_name"] == "xspan-sam-policy", (
+            f"Edge body dropped policy_name; got {body!r}"
+        )
+        # Cross-check: the Aurora-side name-mapping applies only on the Aurora
+        # builder; Edge keeps the field name unmapped.
+        assert body["tool"] == "sam.reply"
+        assert body["args"] == {"body": "hello"}
+
+    def test_edge_and_aurora_bodies_carry_same_policy_name(self):
+        """TRUS-1715 parity: identical ``decide()`` call must resolve to the
+        same policy on Edge vs Aurora-direct. Pre-fix the two builders
+        disagreed silently — Aurora carried the field, Edge dropped it,
+        so the two transports evaluated against different policies for the
+        same call."""
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            edge_url="http://edge.local:8080",
+            base_url="https://aurora.example",
+        )
+        captured = []
+
+        def capture(url, **kwargs):
+            captured.append((url, kwargs.get("json", {})))
+            if "edge.local" in url:
+                # Force fallback so we capture both builders on one call.
+                raise requests.exceptions.ConnectionError("force fallback")
+            return _http_response(200, _aurora_response())
+
+        with patch.object(client._session, "post", side_effect=capture):
+            client.guardrails.decide(
+                tool="sam.reply",
+                args={},
+                agent_id="sam-agent",
+                policy_name="xspan-sam-policy",
+            )
+
+        edge_body = next(b for u, b in captured if "edge.local" in u)
+        aurora_body = next(b for u, b in captured if "aurora.example" in u)
+        assert edge_body["policy_name"] == "xspan-sam-policy"
+        assert aurora_body["policy_name"] == "xspan-sam-policy"
+        assert edge_body["policy_name"] == aurora_body["policy_name"]
+
     def test_subject_attrs_sent_to_edge_dropped_for_aurora(self):
         client = trustmodel.TrustModelClient(
             api_key="tm-test-key_12345",

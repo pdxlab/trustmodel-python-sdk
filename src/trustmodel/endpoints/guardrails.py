@@ -254,6 +254,7 @@ class GuardrailsEndpoint:
                     subject=subject,
                     subject_attrs=dict(subject_attrs) if subject_attrs else None,
                     agent_id=agent_id,
+                    policy_name=resolved_policy_name,
                 )
                 raw = edge.post("/v1/decide", body, timeout=_EDGE_TIMEOUT_SECONDS)
                 return _decision_from_edge(raw)
@@ -325,8 +326,15 @@ def _build_edge_body(
     subject: Optional[str],
     subject_attrs: Optional[Dict[str, Any]],
     agent_id: Optional[str],
+    policy_name: str,
 ) -> Dict[str, Any]:
-    body: Dict[str, Any] = {"tool": tool, "args": args}
+    # TRUS-1715 — ``policy_name`` was missing from the Edge body pre-3.4.1.
+    # ``decide()`` validated the kwarg at the entry point and then silently
+    # discarded the value here, so Edge resolved against its fallback policy
+    # (``default``) regardless of what the caller asked for. Aurora carried
+    # it correctly on the parallel builder, so cross-transport parity was
+    # broken. Reported by Praga @ xspan against SDK 3.3.x.
+    body: Dict[str, Any] = {"tool": tool, "args": args, "policy_name": policy_name}
     if subject is not None:
         body["subject"] = subject
     if subject_attrs is not None:

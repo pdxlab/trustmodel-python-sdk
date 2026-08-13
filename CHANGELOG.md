@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+## [3.4.1] — 2026-08-13
+
+### Fixed
+- **`client.guardrails.decide(policy_name=...)` now correctly carries the
+  policy name on the Edge transport** (TRUS-1715). Pre-3.4.1
+  `_build_edge_body` didn't accept `policy_name`, so `decide()` validated
+  the kwarg at the entry point and then silently discarded the value when
+  Edge was the primary transport — Edge fell back to its `default` policy
+  regardless of what the caller passed. Cross-transport parity was broken:
+  Aurora carried the field, Edge dropped it. Reported by Praga @ xspan
+  against prod Edge traffic (41 decisions, 0 denies, `bound_policy()`
+  reporting `default`) while Aurora-direct probes correctly matched
+  `allow-run_intake_pipeline`. Fix is SDK body-builder-only;
+  `trustmodel-edge`'s `/v1/decide` handler must accept and honor
+  `policy_name` on the request body for end-to-end resolution — tracked
+  under the same ticket.
+
 ## [3.4.0] — 2026-08-13
 
 ### Added
