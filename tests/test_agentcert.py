@@ -123,6 +123,128 @@ class TestIssue:
             endpoint.issue(ans_name="", evaluation_run_id=1)
 
 
+class TestIssueValidationLevel:
+    """TRUS-1673 — ``validation_level`` kwarg on ``agentcert.issue()``.
+
+    Optional; omitting keeps the wire body byte-identical to pre-1673 so
+    existing callers get DV (the backend default) unchanged. When set to
+    ``"OV"`` the kwarg lands in the POST body for the BE gate to
+    authorize.
+    """
+
+    def test_issue_omits_validation_level_when_not_supplied(self):
+        client = MagicMock()
+        client.post.return_value = _cert()
+        endpoint = AgentCertEndpoint(client)
+
+        endpoint.issue(ans_name="helpbot.cisco.com", evaluation_run_id=1)
+
+        sent = client.post.call_args[1]["data"]
+        assert "validation_level" not in sent, (
+            "Omitting validation_level must NOT put it on the wire — "
+            "otherwise pre-1673 callers see a non-byte-identical body."
+        )
+
+    def test_issue_sends_ov_when_requested(self):
+        client = MagicMock()
+        client.post.return_value = _cert()
+        endpoint = AgentCertEndpoint(client)
+
+        endpoint.issue(
+            ans_name="helpbot.cisco.com",
+            evaluation_run_id=1,
+            validation_level="OV",
+        )
+
+        sent = client.post.call_args[1]["data"]
+        assert sent["validation_level"] == "OV"
+
+    def test_issue_sends_dv_when_explicitly_requested(self):
+        """Explicit ``DV`` still travels — some callers may want to be
+        explicit rather than rely on the BE default."""
+        client = MagicMock()
+        client.post.return_value = _cert()
+        endpoint = AgentCertEndpoint(client)
+
+        endpoint.issue(
+            ans_name="helpbot.cisco.com",
+            evaluation_run_id=1,
+            validation_level="DV",
+        )
+
+        sent = client.post.call_args[1]["data"]
+        assert sent["validation_level"] == "DV"
+
+
+class TestIssueOVGateErrorRouting:
+    """TRUS-1673 — the three OV-gate 4xx/5xx codes emitted by the BE flow
+    through as ``APIError`` with ``error_code`` preserved. No typed subclass
+    for these codes today (unlike the run-type gate in TRUS-1643) because
+    the FE-facing branch is a toast, not a typed exception path.
+    """
+
+    def _raise_apierror(self, *, code, response, status=403, message="denied"):
+        return APIError(message, status_code=status, response=response, error_code=code)
+
+    def test_unentitled_for_ov_propagates_error_code(self):
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code="unentitled_for_ov",
+            response={
+                "error": "Your organization's plan doesn't include OV",
+                "code": "unentitled_for_ov",
+                "validation_level": ["Your organization's plan doesn't include OV"],
+            },
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(APIError) as exc:
+            endpoint.issue(
+                ans_name="acme.bot",
+                evaluation_run_id=1,
+                validation_level="OV",
+            )
+        assert exc.value.error_code == "unentitled_for_ov"
+        assert exc.value.status_code == 403
+
+    def test_validation_required_propagates_error_code(self):
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code="validation_required",
+            response={
+                "error": "This ANS name is not organization-validated",
+                "code": "validation_required",
+            },
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(APIError) as exc:
+            endpoint.issue(
+                ans_name="acme.bot",
+                evaluation_run_id=1,
+                validation_level="OV",
+            )
+        assert exc.value.error_code == "validation_required"
+
+    def test_assurance_lookup_failed_propagates_as_502(self):
+        client = MagicMock()
+        client.post.side_effect = self._raise_apierror(
+            code="assurance_lookup_failed",
+            response={
+                "error": "Could not verify org validation with ANS registry",
+                "code": "assurance_lookup_failed",
+            },
+            status=502,
+        )
+        endpoint = AgentCertEndpoint(client)
+        with pytest.raises(APIError) as exc:
+            endpoint.issue(
+                ans_name="acme.bot",
+                evaluation_run_id=1,
+                validation_level="OV",
+            )
+        assert exc.value.error_code == "assurance_lookup_failed"
+        assert exc.value.status_code == 502
+
+
 class TestIssueMintErrorRouting:
     """TRUS-1643 — stable mint 400 codes route to typed exceptions.
 
