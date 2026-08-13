@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+## [3.4.0] — 2026-08-13
+
 ### Added
 - **`validation_level` kwarg on `client.agentcert.issue()`** — request a
   specific cert tier: `"DV"` (default, free) or `"OV"` (paid — requires
