@@ -184,9 +184,7 @@ class TestIssueOVGateErrorRouting:
     """
 
     def _raise_apierror(self, *, code, response, status=403, message="denied"):
-        return APIError(
-            message, status_code=status, response=response, error_code=code
-        )
+        return APIError(message, status_code=status, response=response, error_code=code)
 
     def test_unentitled_for_ov_propagates_error_code(self):
         client = MagicMock()
