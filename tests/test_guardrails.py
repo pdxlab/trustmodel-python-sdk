@@ -390,9 +390,9 @@ class TestFieldTranslation:
             )
 
         body = captured["json"]
-        assert body["policy_name"] == "xspan-sam-policy", (
-            f"Edge body dropped policy_name; got {body!r}"
-        )
+        assert (
+            body["policy_name"] == "xspan-sam-policy"
+        ), f"Edge body dropped policy_name; got {body!r}"
         # Cross-check: the Aurora-side name-mapping applies only on the Aurora
         # builder; Edge keeps the field name unmapped.
         assert body["tool"] == "sam.reply"
