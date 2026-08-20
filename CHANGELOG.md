@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+## [3.5.0] — 2026-08-20
+
+### Added
+- **One client-wide `agent_id` threaded through the SDK** (TRUS-1694
+  story 6 — SDK-surface completion of the Unified Agent Identity epic).
+  A single canonical `agent_id` now flows through the agent-aware
+  calls so telemetry, eval, govern, and cert all resolve to the same
+  `AgentIdentity` on the backend.
+  - `TrustModelClient(agent_id=...)` + `TRUSTMODEL_AGENT_ID` env var
+    (same precedence rules as `organization_id`); exposed as
+    `client.agent_id`.
+  - `from_oauth_client_credentials(...)` now forwards both
+    `organization_id` and `agent_id`. Pre-3.5.0 it silently dropped
+    `organization_id` — that is fixed here as part of the same
+    threading pass.
+  - Endpoints fall back to the client default when their per-call
+    `agent_id` is omitted (per-call always wins):
+    - `guardrails.decide(agent_id=...)` (govern)
+    - `agentcert.issue / verify / certify(...)` (cert; `verify()`'s
+      `agent_id` arg is now optional)
+    - `agentic.evaluate(agent_id=...)` — **new kwarg**, sent to the
+      BE so the run is attributed to the identity (distinct from the
+      pre-existing `governed_agent` kwarg)
+  - Use the same string you pass to `auto_init(agent_id=...)` and it
+    lines up end-to-end.
+
+### Backward compatibility
+Fully additive — no renames. With the default `agent_id=None`, every
+existing wire body is byte-identical to 3.4.x. Two pre-existing
+mock-based tests were updated to model the real client default
+(`agent_id=None`); +12 new tests. Full suite: 237 passed, 19 skipped.
+
+Pairs with aurora-gateway TRUS-1694 stories 1–5, which resolve the id
+at ingest / enroll / issue on the backend.
+
 ## [3.4.1] — 2026-08-13
 
 ### Fixed
