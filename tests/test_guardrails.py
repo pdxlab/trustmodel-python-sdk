@@ -729,3 +729,62 @@ class TestHTMLResponseDetection:
         client.get("/api/anything/")
         _, kwargs = mock_request.call_args
         assert kwargs["headers"]["Accept"] == "application/json"
+
+
+class TestClientDefaultAgentId:
+    """TRUS-1694 story 6 — decide() falls back to the client-wide agent_id."""
+
+    def test_edge_body_carries_client_default_agent_id(self):
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            edge_url="http://edge.local:8080",
+            agent_id="sophia-agent",
+        )
+        captured = {}
+
+        def capture(url, **kwargs):
+            captured.update(kwargs)
+            return _http_response(200, _edge_response())
+
+        with patch.object(client._session, "post", side_effect=capture):
+            client.guardrails.decide(tool="email.send", policy_name="default")
+
+        assert captured["json"]["agent_id"] == "sophia-agent"
+
+    def test_per_call_agent_id_overrides_client_default(self):
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            edge_url="http://edge.local:8080",
+            agent_id="sophia-agent",
+        )
+        captured = {}
+
+        def capture(url, **kwargs):
+            captured.update(kwargs)
+            return _http_response(200, _edge_response())
+
+        with patch.object(client._session, "post", side_effect=capture):
+            client.guardrails.decide(
+                tool="email.send", agent_id="other-agent", policy_name="default"
+            )
+
+        assert captured["json"]["agent_id"] == "other-agent"
+
+    def test_aurora_only_default_agent_id_satisfies_required_check(self):
+        # Aurora requires agent_id; the client default must satisfy it so
+        # decide() doesn't raise when the per-call arg is omitted.
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            base_url="https://aurora.example",
+            agent_id="sophia-agent",
+        )
+        captured = {}
+
+        def capture(url, **kwargs):
+            captured.update(kwargs)
+            return _http_response(200, _aurora_response())
+
+        with patch.object(client._session, "post", side_effect=capture):
+            client.guardrails.decide(tool="email.send", policy_name="default")
+
+        assert captured["json"]["agent_id"] == "sophia-agent"

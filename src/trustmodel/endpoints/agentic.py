@@ -116,6 +116,7 @@ class AgenticEndpoint:
         frameworks: Optional[List[str]] = None,
         control_ids: Optional[List[str]] = None,
         governed_agent: Optional[str] = None,
+        agent_id: Optional[str] = None,
     ) -> AgenticEvaluation:
         """
         Evaluate an agent execution trace.
@@ -144,6 +145,11 @@ class AgenticEndpoint:
                 the caller's organization or the server returns HTTP 400
                 ``governed_agent_not_found``. When omitted, the run lands
                 standalone (pre-TRUS-1640 behavior).
+            agent_id: Optional canonical agent identifier (TRUS-1694). Defaults
+                to the client-wide ``agent_id`` when omitted. Attributes the run
+                to the same ``AgentIdentity`` as the agent's telemetry / govern /
+                cert, so its TrustScore propagates to every surface. Use the same
+                string as ``auto_init(agent_id=...)``.
 
         Returns:
             Evaluation creation response with run ID and status.
@@ -240,6 +246,16 @@ class AgenticEndpoint:
         # omit when None so pre-1640 behavior (standalone runs) is preserved.
         if governed_agent:
             eval_data["governed_agent"] = governed_agent
+        # TRUS-1694 story 6 — carry the canonical agent_id (per-call or the
+        # client-wide default) so the resulting run is attributed to the same
+        # AgentIdentity the agent's telemetry, govern decisions and cert use.
+        # Distinct from ``governed_agent`` (an AGP-slug/UUID FK); the BE resolves
+        # this string via resolve_agent_identity at ingest. Omit when unset to
+        # preserve pre-1694 wire body.
+        if agent_id is None:
+            agent_id = self._client.agent_id
+        if agent_id:
+            eval_data["agent_id"] = agent_id
 
         response = self._client.post("/sdk/v1/agentic/evaluate/", data=eval_data)
 
