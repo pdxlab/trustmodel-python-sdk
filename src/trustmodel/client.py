@@ -239,9 +239,7 @@ class TrustModelClient:
         # ``agentic.evaluate`` — falls back to it when its per-call ``agent_id``
         # is omitted. Use the SAME string you pass to ``auto_init(agent_id=...)``
         # so telemetry, eval, govern, and cert all resolve to one identity.
-        self._agent_id: Optional[str] = agent_id or os.environ.get(
-            "TRUSTMODEL_AGENT_ID"
-        )
+        self._agent_id: Optional[str] = agent_id or os.environ.get("TRUSTMODEL_AGENT_ID")
 
         # Initialize endpoint handlers
         self.models = ModelsEndpoint(self)
