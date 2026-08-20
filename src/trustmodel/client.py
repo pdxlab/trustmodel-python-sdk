@@ -137,6 +137,7 @@ class TrustModelClient:
         edge_url: Optional[str] = None,
         fail_mode: str = "closed",
         organization_id: Optional[str] = None,
+        agent_id: Optional[str] = None,
     ) -> None:
         # api_key and auth are mutually exclusive. Either / both / neither
         # may be combined with edge_url (the at-least-one check happens
@@ -231,6 +232,17 @@ class TrustModelClient:
         if org_id:
             self._session.headers["X-Organization-ID"] = org_id
 
+        # TRUS-1694 story 6 — one canonical ``agent_id`` for the whole client.
+        # Set it once (constructor arg or ``TRUSTMODEL_AGENT_ID`` env, same
+        # precedence as ``organization_id``) and every agent-aware call —
+        # ``guardrails.decide``, ``agentcert.issue``/``verify``/``certify``,
+        # ``agentic.evaluate`` — falls back to it when its per-call ``agent_id``
+        # is omitted. Use the SAME string you pass to ``auto_init(agent_id=...)``
+        # so telemetry, eval, govern, and cert all resolve to one identity.
+        self._agent_id: Optional[str] = agent_id or os.environ.get(
+            "TRUSTMODEL_AGENT_ID"
+        )
+
         # Initialize endpoint handlers
         self.models = ModelsEndpoint(self)
         self.evaluations = EvaluationsEndpoint(self)
@@ -252,6 +264,18 @@ class TrustModelClient:
         # local AGT import needed.
         self.mcp = McpScannerEndpoint(self)
 
+    @property
+    def agent_id(self) -> Optional[str]:
+        """The client-wide default agent identifier (TRUS-1694 story 6).
+
+        Threaded into ``guardrails.decide``, ``agentcert.issue``/``verify``/
+        ``certify`` and ``agentic.evaluate`` whenever their per-call ``agent_id``
+        is omitted, so one agent identity flows through govern, cert and eval.
+        ``None`` when neither the constructor arg nor ``TRUSTMODEL_AGENT_ID`` was
+        set. Match it to ``auto_init(agent_id=...)`` for telemetry consistency.
+        """
+        return self._agent_id
+
     @classmethod
     def from_oauth_client_credentials(
         cls,
@@ -263,6 +287,8 @@ class TrustModelClient:
         timeout: int = 60,
         max_retries: int = 3,
         user_agent: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        agent_id: Optional[str] = None,
     ) -> TrustModelClient:
         """Build a client authenticated via the OAuth 2.1 client-credentials grant.
 
@@ -307,6 +333,8 @@ class TrustModelClient:
             timeout=timeout,
             max_retries=max_retries,
             user_agent=user_agent,
+            organization_id=organization_id,
+            agent_id=agent_id,
         )
 
     def _request(

@@ -517,6 +517,49 @@ class TestAgenticEndpoint:
             eval_data = mock_post.call_args_list[1][1]["data"]
             assert eval_data["governed_agent"] == "xspan-agent-edge"
 
+    def test_evaluate_threads_client_default_agent_id(
+        self,
+        valid_json_file,
+        mock_pricing_response,
+        mock_credits_response,
+        mock_upload_url_response,
+        mock_evaluate_response,
+    ):
+        """TRUS-1694 story 6 — a client-wide ``agent_id`` is stamped on the
+        create-evaluation body when the call omits it, so the run is attributed
+        to the same AgentIdentity as the agent's telemetry / govern / cert. A
+        per-call ``agent_id`` overrides it."""
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key", agent_id="sophia-agent"
+        )
+        with patch.object(client, "get") as mock_get, patch.object(
+            client, "post"
+        ) as mock_post, patch("trustmodel.endpoints.agentic.requests.put") as mock_put, patch(
+            "trustmodel.endpoints.agentic.tqdm"
+        ) as mock_tqdm:
+            mock_get.side_effect = [mock_pricing_response, mock_credits_response] * 2
+            mock_post.side_effect = [
+                mock_upload_url_response, mock_evaluate_response,
+                mock_upload_url_response, mock_evaluate_response,
+            ]
+            mock_put_response = Mock()
+            mock_put_response.raise_for_status = Mock()
+            mock_put.return_value = mock_put_response
+            mock_tqdm.return_value = MagicMock()
+
+            # (a) omitted -> client default
+            client.agentic.evaluate(
+                file_path=valid_json_file, goal="g", name="n", agent_framework="langchain"
+            )
+            assert mock_post.call_args_list[1][1]["data"]["agent_id"] == "sophia-agent"
+
+            # (b) per-call overrides the client default
+            client.agentic.evaluate(
+                file_path=valid_json_file, goal="g", name="n",
+                agent_framework="langchain", agent_id="other-agent",
+            )
+            assert mock_post.call_args_list[3][1]["data"]["agent_id"] == "other-agent"
+
     def test_evaluate_omits_governed_agent_when_not_supplied(
         self,
         client,

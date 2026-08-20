@@ -111,6 +111,7 @@ class TestIssue:
 
     def test_issue_omits_optionals_when_absent(self):
         client = MagicMock()
+        client.agent_id = None  # model the real client default (no fallback)
         client.post.return_value = _cert()
         endpoint = AgentCertEndpoint(client)
         endpoint.issue(ans_name="a.b", evaluation_run_id=1)
@@ -121,6 +122,23 @@ class TestIssue:
         endpoint = AgentCertEndpoint(MagicMock())
         with pytest.raises(ValueError):
             endpoint.issue(ans_name="", evaluation_run_id=1)
+
+    def test_issue_falls_back_to_client_default_agent_id(self):
+        # TRUS-1694 story 6 — omitting subject_agent_id uses the client default.
+        client = MagicMock()
+        client.agent_id = "sophia-agent"
+        client.post.return_value = _cert()
+        AgentCertEndpoint(client).issue(ans_name="a.b", evaluation_run_id=1)
+        assert client.post.call_args[1]["data"]["subject_agent_id"] == "sophia-agent"
+
+    def test_issue_per_call_agent_id_overrides_client_default(self):
+        client = MagicMock()
+        client.agent_id = "sophia-agent"
+        client.post.return_value = _cert()
+        AgentCertEndpoint(client).issue(
+            ans_name="a.b", evaluation_run_id=1, subject_agent_id="explicit"
+        )
+        assert client.post.call_args[1]["data"]["subject_agent_id"] == "explicit"
 
 
 class TestIssueValidationLevel:
@@ -415,9 +433,19 @@ class TestVerify:
         assert exc.value.status_code == 429
 
     def test_verify_requires_agent(self):
-        endpoint = AgentCertEndpoint(MagicMock())
+        client = MagicMock()
+        client.agent_id = None  # no client default to fall back to
+        endpoint = AgentCertEndpoint(client)
         with pytest.raises(ValueError):
             endpoint.verify("")
+
+    def test_verify_falls_back_to_client_default_agent_id(self):
+        # TRUS-1694 story 6 — verify() with no arg uses the client default.
+        client = MagicMock()
+        client.agent_id = "sophia-agent"
+        client.get.return_value = _verify_ok()
+        AgentCertEndpoint(client).verify()
+        client.get.assert_called_once_with("/v1/verify/sophia-agent/")
 
 
 class TestCertify:

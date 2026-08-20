@@ -159,6 +159,10 @@ class AgentCertEndpoint:
         if evaluation_run_id is None:
             raise ValueError("agentcert.issue(): `evaluation_run_id` is required")
 
+        # TRUS-1694 story 6 — fall back to the client-wide default agent_id.
+        if subject_agent_id is None:
+            subject_agent_id = self._client.agent_id
+
         data: dict = {"evaluation_run_id": evaluation_run_id, "ans_name": ans_name}
         if subject_agent_id:
             data["subject_agent_id"] = subject_agent_id
@@ -190,7 +194,7 @@ class AgentCertEndpoint:
             raise
         return AgentCertificate(**response)
 
-    def verify(self, agent: str) -> AgentCertVerification:
+    def verify(self, agent: Optional[str] = None) -> AgentCertVerification:
         """Verify an agent's cert (public; accepts an ans_name or agent id).
 
         Calls the public ``GET /v1/verify/<agent>/``. A **revoked** cert
@@ -209,6 +213,9 @@ class AgentCertEndpoint:
             ValueError: ``agent`` is empty.
             APIError: Non-404 errors (e.g. 429 rate limited).
         """
+        # TRUS-1694 story 6 — fall back to the client-wide default agent_id.
+        if not agent:
+            agent = self._client.agent_id
         if not agent:
             raise ValueError("agentcert.verify(): an agent identifier is required")
 

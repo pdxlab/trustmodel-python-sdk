@@ -215,6 +215,11 @@ class GuardrailsEndpoint:
         if not tool:
             raise ValidationError("guardrails.decide(): `tool` is required")
 
+        # TRUS-1694 story 6 — fall back to the client-wide default agent_id so
+        # one identity governs the same agent's telemetry, eval and cert.
+        if agent_id is None:
+            agent_id = self._client.agent_id
+
         # TRUS-1556 P2: warn on implicit policy_name; 3.3 will make this
         # a ValidationError. Compute the effective name here so the rest
         # of the function still sees a string.
