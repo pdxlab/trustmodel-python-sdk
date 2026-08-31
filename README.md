@@ -1207,10 +1207,32 @@ trace.set_tracer_provider(provider)
 
 # Then add TrustModel — both backends now receive every span
 from trustmodel.telemetry import auto_init
-auto_init(api_key="tm-...", agent_id="my-agent")
+auto_init(api_key="tm-...", agent_id="my-agent", domain="general_ai")
 ```
 
 Spans fan out to both your existing exporter and TrustModel's. Nothing in your existing pipeline is modified or replaced.
+
+### Optional ServiceNow Observe Export
+
+After the real vendor-instance OTLP endpoint and its authentication scheme have
+been verified, the same spans can be sent to ServiceNow Observe through a second,
+independent batch processor:
+
+```python
+auto_init(
+    api_key="tm-...",
+    agent_id="my-agent",
+    domain="general_ai",
+    observe_endpoint="https://verified-instance.example/otlp/v1/traces",
+    observe_headers={"Authorization": "Bearer <load-from-secret-store>"},
+    observe_enabled=True,
+)
+```
+
+Observe export is disabled by default, even when an endpoint is supplied. The
+endpoint must use HTTPS, credentials must be provided as headers rather than URL
+userinfo, and header values are never logged. A collector setup failure leaves
+the TrustModel exporter active.
 
 ### Parameters
 
@@ -1219,8 +1241,11 @@ Spans fan out to both your existing exporter and TrustModel's. Nothing in your e
 | `api_key` | yes | Your TrustModel API key (`tm-...`) |
 | `agent_id` | yes | Any string you choose. All traces sharing this `agent_id` are grouped together for evaluation. |
 | `domain` | yes | One of `fair_lending`, `hr_bias`, `healthcare`, `general_ai`. Determines which evaluators run. |
-| `frameworks` | yes | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`). Use `client.frameworks.list(domain=...)` to discover. |
+| `frameworks` | no | List of compliance framework slugs (e.g., `["ecoa-regb", "fcra"]`). When omitted, active frameworks for the domain are resolved from the API. |
 | `service_name` | no | Logical service name (default: `"default"`) |
+| `observe_endpoint` | no | Verified HTTPS OTLP/HTTP trace endpoint for ServiceNow Observe. |
+| `observe_headers` | no | Collector authentication headers loaded from your secret store. |
+| `observe_enabled` | no | Explicit dual-export opt-in; defaults to `False`. |
 
 ### Schedule and Evaluation
 

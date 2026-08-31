@@ -13,7 +13,8 @@ from __future__ import annotations
 import atexit
 import logging
 import uuid as _uuid
-from typing import TYPE_CHECKING, Any, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from opentelemetry.sdk.trace import TracerProvider as SDKTracerProvider
@@ -39,6 +40,9 @@ def auto_init(
     service_name: str = "default",
     environment: str = "production",
     base_url: Optional[str] = None,
+    observe_endpoint: Optional[str] = None,
+    observe_headers: Optional[Mapping[str, str]] = None,
+    observe_enabled: bool = False,
 ) -> List[str]:
     """
     Initialize automatic OTel trace capture and export to TrustModel.
@@ -63,6 +67,12 @@ def auto_init(
         service_name: Logical service name for this application.
         environment: One of 'local', 'qa', 'production'.
         base_url: Explicit base URL (overrides environment).
+        observe_endpoint: Verified ServiceNow Observe OTLP/HTTP trace endpoint.
+                Supplying an endpoint alone does not enable export.
+        observe_headers: Authentication headers for the Observe collector. Values
+                are passed directly to the OTLP exporter and are never logged.
+        observe_enabled: Explicit opt-in for dual export. Keep ``False`` until the
+                vendor-instance endpoint and authentication have been verified.
 
     Returns:
         List of instrumentor names that were successfully installed.
@@ -115,6 +125,9 @@ def auto_init(
             service_name,
             environment,
             base_url,
+            observe_endpoint,
+            observe_headers,
+            observe_enabled,
         )
     except Exception:
         logger.debug("TrustModel telemetry: auto_init failed", exc_info=True)
@@ -160,6 +173,9 @@ def _do_init(
     service_name: str,
     environment: str,
     base_url: Optional[str],
+    observe_endpoint: Optional[str] = None,
+    observe_headers: Optional[Mapping[str, str]] = None,
+    observe_enabled: bool = False,
 ) -> List[str]:
     global _initialized, _tracer_provider
 
@@ -225,6 +241,37 @@ def _do_init(
         _tracer_provider = provider
         logger.debug("TrustModel telemetry: created new TracerProvider")
 
+    # TRUS-1325: fan out through an independent processor only after an
+    # operator explicitly enables a verified Observe collector. A collector
+    # setup error cannot remove or block the TrustModel processor above.
+    if observe_enabled:
+        try:
+            endpoint, headers = _validate_observe_configuration(
+                observe_endpoint,
+                observe_headers,
+            )
+            observe_exporter = OTLPSpanExporter(endpoint=endpoint, headers=headers)
+            wrapped_observe = _make_trustmodel_exporter(
+                observe_exporter,
+                agent_id,
+                session_id,
+                domain_str,
+                frameworks_str,
+            )
+            _tracer_provider.add_span_processor(BatchSpanProcessor(wrapped_observe))
+            logger.info("TrustModel telemetry: Observe dual export is active")
+        except Exception:
+            logger.warning(
+                "TrustModel telemetry: Observe exporter was not enabled; "
+                "TrustModel export remains active",
+                exc_info=True,
+            )
+    elif observe_endpoint or observe_headers:
+        logger.warning(
+            "TrustModel telemetry: Observe configuration supplied while "
+            "observe_enabled=False; dual export remains disabled"
+        )
+
     # Auto-detect and install instrumentors
     from ._instrumentors import install_instrumentors
 
@@ -241,6 +288,34 @@ def _do_init(
         )
 
     return installed
+
+
+def _validate_observe_configuration(
+    endpoint: Optional[str],
+    headers: Optional[Mapping[str, str]],
+) -> Tuple[str, Dict[str, str]]:
+    """Validate the optional collector without exposing its credentials."""
+    if not endpoint:
+        raise ValueError("observe_endpoint is required when observe_enabled=True")
+    parsed = urlsplit(endpoint)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise ValueError("observe_endpoint must be an absolute HTTPS URL")
+    if parsed.username or parsed.password:
+        raise ValueError("observe_endpoint must not contain embedded credentials")
+    if parsed.fragment:
+        raise ValueError("observe_endpoint must not contain a URL fragment")
+
+    blocked = {"host", "content-length", "transfer-encoding", "connection"}
+    normalized: Dict[str, str] = {}
+    for raw_name, raw_value in (headers or {}).items():
+        name = str(raw_name).strip()
+        value = str(raw_value)
+        if not name or name.lower() in blocked:
+            raise ValueError("observe_headers contains a reserved header")
+        if "\r" in name or "\n" in name or "\r" in value or "\n" in value:
+            raise ValueError("observe_headers contains an invalid newline")
+        normalized[name] = value
+    return endpoint, normalized
 
 
 def flush(
