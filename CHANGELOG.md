@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+## [3.6.0] — 2026-08-31
+
+### Added
+- **Independent OTLP/Observe telemetry export** (TRUS-1320). Adds
+  optional dual export so an evaluation trace can be sent to
+  ServiceNow Observe alongside the primary TrustModel exporter without
+  either affecting the other.
+  - New `auto_init.configure(...)` parameters:
+    - `observe_endpoint` — verified HTTPS OTLP/HTTP trace endpoint.
+    - `observe_headers` — collector authentication headers (values are
+      never logged).
+    - `observe_enabled` — explicit dual-export opt-in; defaults to
+      `False`, so upgrading is a no-op until you set it.
+  - The Observe endpoint must be HTTPS; credentials must be supplied
+    as headers rather than in the URL.
+  - Observe export is fully isolated from the primary TrustModel
+    export: a failure on either side does not affect the other.
+
 ## [3.5.0] — 2026-08-20
 
 ### Added
