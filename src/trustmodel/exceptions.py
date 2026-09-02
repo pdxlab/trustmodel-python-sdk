@@ -160,3 +160,35 @@ class EdgeUnreachableError(TrustModelError):
     def __init__(self, message: str, last_error: Optional[Exception] = None) -> None:
         self.last_error = last_error
         super().__init__(message)
+
+
+class ResponseParsingError(APIError):
+    """Raised when a successful response cannot be parsed into its model.
+
+    The HTTP call succeeded; the body did not match the model - most often a
+    run status this SDK's ``EvaluationStatus`` enum predates, or a field the
+    server reshaped. pydantic signals that with a ``ValidationError``, which is
+    not a ``TrustModelError``, so it escapes every consumer's existing
+    ``except TrustModelError`` and surfaces as a raw traceback. Raising this
+    instead means a shape drift is handled by the error path callers already
+    have.
+
+    Attributes:
+        model_name: Name of the model class that could not be built.
+        original_error: The underlying parse error, kept for callers that want
+            the full pydantic detail. Note that its string form embeds the
+            offending response values, so ``str(self)`` deliberately reports
+            only the field locations and error types - log this exception, not
+            ``original_error``.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        model_name: str,
+        original_error: Optional[Exception] = None,
+        status_code: int = 200,
+    ) -> None:
+        self.model_name = model_name
+        self.original_error = original_error
+        super().__init__(message, status_code, None, "response_parsing_failed")
