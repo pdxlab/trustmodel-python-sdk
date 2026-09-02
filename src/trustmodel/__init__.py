@@ -25,6 +25,7 @@ from .exceptions import (
     EvaluationNotFoundError,
     InsufficientCreditsError,
     RateLimitError,
+    ResponseParsingError,
     TrustModelError,
     ValidationError,
 )
@@ -64,6 +65,7 @@ __all__ = [
     "ConnectionValidationError",
     "EdgeUnreachableError",
     "EvaluationNotFoundError",
+    "ResponseParsingError",
     "AgentCertInvalidRunTypeError",
     "AgentCertRunNotCompletedError",
     "Decision",

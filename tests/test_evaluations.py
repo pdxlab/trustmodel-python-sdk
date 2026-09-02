@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 import trustmodel
+from trustmodel.exceptions import ResponseParsingError, TrustModelError
 from trustmodel.models.evaluation import EvaluationStatus
 
 
@@ -191,3 +192,135 @@ class TestEvaluationsEndpoint:
             assert status["id"] == 123
             assert status["status"] == "running"
             assert status["completion_percentage"] == 50
+
+    # --- run-status parity and the response parse guard ----------------------
+
+    # aurora-gateway's ReportEvaluationRunStatusChoices (report/choices.py).
+    # Mirrored by hand because this repo cannot import the gateway; the parity
+    # test below is what catches the two drifting apart, which has now happened
+    # twice.
+    AURORA_RUN_STATUSES = (
+        "processing",
+        "payment_pending",
+        "payment_failed",
+        "data_pull_pending",
+        "running",
+        "completed",
+        "failed",
+        "cancelled",
+        "retryable_failure",
+    )
+
+    @pytest.fixture
+    def mock_result_response(self):
+        """Mock response for the evaluation result endpoint."""
+        return {
+            "id": 123,
+            "status": "completed",
+            "completion_percentage": 100,
+            "overall_score": 82.5,
+            "model_name": "gpt-4",
+            "model_identifier": "gpt-4",
+            "vendor_name": "openai",
+            "poll_interval": 10,
+        }
+
+    def test_get_result(self, client, mock_result_response):
+        """The path consumers poll on. It had no coverage at all before."""
+        with patch.object(client, "get", return_value=mock_result_response) as mock_get:
+            result = client.evaluations.get_result(123)
+
+            mock_get.assert_called_once_with("/sdk/v1/evaluations/123/result/")
+            assert result.id == 123
+            assert result.status == "completed"
+            assert result.overall_score == 82.5
+
+    def test_evaluation_status_covers_every_server_status(self):
+        """EvaluationStatus is a strict pydantic field on EvaluationResult, so a
+        status the server emits and this enum lacks makes get_result() raise on a
+        perfectly valid run."""
+        assert {status.value for status in EvaluationStatus} == set(self.AURORA_RUN_STATUSES)
+
+    @pytest.mark.parametrize("status", AURORA_RUN_STATUSES)
+    def test_get_result_parses_every_server_status(self, client, mock_result_response, status):
+        """Regression: cancelled, payment_failed, data_pull_pending and
+        retryable_failure each raised a bare pydantic ValidationError here."""
+        mock_result_response["status"] = status
+        with patch.object(client, "get", return_value=mock_result_response):
+            assert client.evaluations.get_result(123).status == status
+
+    def test_unknown_status_raises_a_catchable_error(self, client, mock_result_response):
+        """A status newer than this SDK has to reach the caller as something
+        their existing `except TrustModelError` already handles."""
+        mock_result_response["status"] = "some_status_from_the_future"
+        with patch.object(client, "get", return_value=mock_result_response):
+            with pytest.raises(ResponseParsingError) as excinfo:
+                client.evaluations.get_result(123)
+
+        assert isinstance(excinfo.value, TrustModelError)
+        assert excinfo.value.model_name == "EvaluationResult"
+        assert excinfo.value.original_error is not None
+
+    def test_parse_error_names_the_field_but_not_the_value(self, client, mock_result_response):
+        """pydantic's own message embeds the offending input; response content
+        must not ride into a caller's logs on the exception string."""
+        mock_result_response["status"] = "some_status_from_the_future"
+        with patch.object(client, "get", return_value=mock_result_response):
+            with pytest.raises(ResponseParsingError) as excinfo:
+                client.evaluations.get_result(123)
+
+        message = str(excinfo.value)
+        assert "status" in message
+        assert "some_status_from_the_future" not in message
+
+    def test_get_is_guarded(self, client, mock_evaluation_response):
+        mock_evaluation_response["id"] = "not-an-int"
+        with patch.object(client, "get", return_value=mock_evaluation_response):
+            with pytest.raises(ResponseParsingError):
+                client.evaluations.get(123)
+
+    def test_list_is_guarded(self, client, mock_evaluations_list_response):
+        mock_evaluations_list_response["results"][0]["id"] = "not-an-int"
+        with patch.object(client, "get", return_value=mock_evaluations_list_response):
+            with pytest.raises(ResponseParsingError):
+                client.evaluations.list()
+
+    def test_create_is_guarded(self, client, mock_evaluation_response):
+        mock_evaluation_response["id"] = "not-an-int"
+        with patch.object(client, "post", return_value=mock_evaluation_response):
+            with pytest.raises(ResponseParsingError):
+                client.evaluations.create(model_identifier="gpt-4", vendor_identifier="openai")
+
+    # --- custom-endpoint dispatch --------------------------------------------
+
+    def test_create_custom_endpoint_omits_vendor_identifier_by_default(
+        self, client, mock_evaluation_response
+    ):
+        """The gateway dispatches on vendor_identifier before api_endpoint, and
+        those identifiers are not unique. An unconditional "openai" default sent
+        custom-endpoint runs down the public-model path, where the serializer has
+        no api_endpoint field and silently drops it."""
+        with patch.object(client, "post", return_value=mock_evaluation_response) as mock_post:
+            client.evaluations.create_custom_endpoint(
+                api_endpoint="https://api.example.com/v1",
+                api_key="test-key",
+                model_identifier="custom-model",
+            )
+
+            request_data = mock_post.call_args[1]["data"]
+            assert "vendor_identifier" not in request_data
+            assert request_data["api_endpoint"] == "https://api.example.com/v1"
+
+    def test_create_custom_endpoint_forwards_an_explicit_vendor(
+        self, client, mock_evaluation_response
+    ):
+        """Callers that need a specific connection validator can still pick one."""
+        with patch.object(client, "post", return_value=mock_evaluation_response) as mock_post:
+            client.evaluations.create_custom_endpoint(
+                api_endpoint="https://api.example.com/v1",
+                api_key="test-key",
+                model_identifier="custom-model",
+                vendor_identifier="azure_ai",
+            )
+
+            assert mock_post.call_args[1]["data"]["vendor_identifier"] == "azure_ai"
