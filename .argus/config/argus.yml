@@ -1,0 +1,60 @@
+# Argus config — trustmodel-python-sdk (published package, src/trustmodel). Vendored from karlmehta/argus@v1.
+
+version: 1
+
+skills:
+  - security
+  - data-protection
+  - correctness
+  - concurrency
+  - performance
+  - api-compat
+  - tests
+  - observability
+  - dependencies
+
+gate: major
+
+verdict:
+  # POSTURE (owner decision, Ankit — 2026-09-04): Argus REVIEWS, it never MERGES.
+  #
+  #   zero blocker/major  -> gh pr review --approve
+  #   any blocker/major   -> gh pr review --request-changes
+  #   minor/nit only      -> approve, with the nits noted in the summary body
+  #
+  # The blocker/major split is `gate: major` above. This matches upstream
+  # prompts/verdict.md, so the vendored tree stays byte-identical to
+  # karlmehta/argus@v1 and re-vendoring remains a clean copy.
+  #
+  # Argus does not merge, ever, enforced three independent ways: no `gh pr merge`
+  # in the workflow's allowedTools, no automerge workflow in this repo (the one
+  # behind the aurora-gateway incident was deleted in #528 — do not reintroduce
+  # it), and repo-level allow_auto_merge is false.
+  allow_approve: true
+  on_findings: request_changes
+  never_approve_authors:
+    - "dependabot[bot]"
+    - "renovate[bot]"
+    - "argus[bot]"
+
+paths:
+  skip:
+    - "docs/**"
+    - "coverage.xml"
+    - "examples/**"
+  # This is a PUBLISHED surface: every exported symbol is a contract with users we
+  # cannot patch. api-compat carries more weight here than anywhere else.
+  strict:
+    - "src/trustmodel/__init__.py"
+    - "src/trustmodel/client.py"
+    - "src/trustmodel/oauth/**"
+    - "src/trustmodel/endpoints/**"
+    - "src/trustmodel/models/**"
+    - "src/trustmodel/exceptions.py"
+    - "src/trustmodel/compat.py"
+
+limits:
+  max_inline_comments: 15
+  max_diff_lines: 4000
+
+model: ""
