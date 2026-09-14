@@ -372,11 +372,18 @@ Get the list programmatically with `client.config.get().vendors["custom"]`, or u
 
 | Identifier | Use For |
 |------------|---------|
-| `openai` | OpenAI-compatible APIs (Ollama, vLLM, LiteLLM, etc.) - **default** |
+| `openai` | OpenAI-compatible APIs (vLLM, LiteLLM, etc.) - **default** |
+| `ollama` | Ollama |
 | `huggingface` | Hugging Face Inference Endpoints |
 | `azure_ai` | Azure AI / Azure OpenAI Service |
 | `xai` | Google Vertex AI |
-| `bedrock` | AWS Bedrock |
+
+> `bedrock` is **not** a custom-endpoint identifier. It exists in the catalog as a
+> public vendor only, so pairing it with `api_endpoint` returns
+> `400 vendor_not_custom_endpoint_capable` (TRUS-1924). Earlier versions of this
+> table listed it; that was never supported and now fails fast instead of
+> silently evaluating a public catalog model. Prefer the programmatic list above
+> — it is generated from the same predicate the server enforces.
 
 **Examples:**
 
