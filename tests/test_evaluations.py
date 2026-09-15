@@ -273,6 +273,21 @@ class TestEvaluationsEndpoint:
         assert "status" in message
         assert "some_status_from_the_future" not in message
 
+    def test_create_from_template_is_guarded(self, client, mock_evaluation_response):
+        """`create_from_template` routes through `_parse` like every other
+        endpoint, so an unparseable response must raise ResponseParsingError
+        rather than a bare pydantic ValidationError. It was the one call site
+        with no guard test."""
+        broken = dict(mock_evaluation_response)
+        broken["status"] = "a_status_this_sdk_does_not_know"
+        with patch.object(client, "post", return_value=broken):
+            with pytest.raises(ResponseParsingError) as excinfo:
+                client.evaluations.create_from_template(
+                    template_id="550e8400-e29b-41d4-a716-446655440000"
+                )
+        assert "status" in str(excinfo.value)
+        assert "a_status_this_sdk_does_not_know" not in str(excinfo.value)
+
     def test_get_is_guarded(self, client, mock_evaluation_response):
         mock_evaluation_response["id"] = "not-an-int"
         with patch.object(client, "get", return_value=mock_evaluation_response):

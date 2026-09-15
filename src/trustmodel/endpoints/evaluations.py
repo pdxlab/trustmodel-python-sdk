@@ -51,17 +51,29 @@ def _parse(model_cls: Type[T], payload: Dict[str, Any]) -> T:
     ``EvaluationStatus`` did not carry, and ``get_result()`` died on them
     mid-poll. Converting here closes the hole for any future response-shape
     drift rather than just that one enum gap.
+
+    ``from None``, not ``from error``: ``__cause__`` puts the pydantic message —
+    which embeds the offending response values — into every traceback, so
+    ``logger.exception()`` would print exactly what ``_describe_parse_error``
+    strips out. The full detail stays reachable on ``.original_error`` for a
+    caller who asks for it.
+
+    ``(TypeError, ValueError)`` rather than bare ``Exception``: pydantic's
+    ``ValidationError`` subclasses ``ValueError``, so response-shape drift is
+    still caught, while a genuine SDK-side bug is not answered with "this SDK
+    may be out of date - try pip install -U", which sends the user after an
+    upgrade that cannot help.
     """
     try:
         return model_cls(**payload)
-    except Exception as error:
+    except (TypeError, ValueError) as error:
         raise ResponseParsingError(
             f"Could not parse the API response into {model_cls.__name__}: "
             f"{_describe_parse_error(error)}. This SDK may be out of date - "
             "try 'pip install -U trustmodel'.",
             model_name=model_cls.__name__,
             original_error=error,
-        ) from error
+        ) from None
 
 
 class EvaluationsEndpoint:

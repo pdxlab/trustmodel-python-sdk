@@ -380,21 +380,30 @@ Get the list programmatically with `client.config.get().vendors["custom"]`, or u
 | `huggingface` | Hugging Face Inference Endpoints |
 | `azure_ai` | Azure AI / Azure OpenAI Service |
 
-**Ambiguous** - each shares its identifier with a public catalog vendor:
+**Do not pass these** - each shares its identifier with a public catalog vendor,
+and one of them resolves to the wrong vendor entirely:
 
-| Identifier | Use For |
-|------------|---------|
-| `openai` | OpenAI-compatible APIs (vLLM, LiteLLM, etc.) |
-| `xai` | Google Vertex AI |
+| Identifier | What actually happens |
+|------------|-----------------------|
+| `openai` | Shared with the public OpenAI catalog vendor. Which one you reach depends on the gateway version - see the note below. |
+| `xai` | **Does not reach X.AI / Grok.** The catalog's custom row for Google Vertex AI carries `xai` as its identifier, so this routes a request to Vertex AI. |
 
 > `openai` **is no longer the default.** Before 3.7.0 the SDK sent it whenever you
 > omitted `vendor_identifier`, which is what routed custom-endpoint evaluations to
 > the public vendor of the same name. It now sends nothing unless you ask.
 >
-> Both of these resolve to their **public** vendor on a gateway that predates
-> aurora-gateway#671, so a custom endpoint is evaluated as a public catalog model.
-> With #671 they resolve to the custom row correctly. Omit `vendor_identifier`
-> and neither question arises.
+> **Why `openai` is version-dependent.** Before aurora-gateway#671 it resolved to
+> the *public* OpenAI vendor, so your custom endpoint was quietly evaluated as a
+> public catalog model. After #671 it resolves to the custom row. Either way you
+> are relying on which row happens to sort first.
+>
+> **Why `xai` is simply wrong.** The gateway derives identifiers by substring
+> match, and `xai` is a substring of `google_vertexai` - so the Vertex AI custom
+> row had its own identifier overwritten. Passing `xai` reaches Vertex AI, not
+> X.AI. Tracked separately; do not rely on either behaviour.
+>
+> **Omit `vendor_identifier` and none of this applies.** The gateway then routes
+> on `api_endpoint`, which is unique to your request.
 
 > `bedrock` is **not** a custom-endpoint identifier. It exists in the catalog as a
 > public vendor only, so pairing it with `api_endpoint` returns

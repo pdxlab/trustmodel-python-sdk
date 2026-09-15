@@ -191,4 +191,9 @@ class ResponseParsingError(APIError):
     ) -> None:
         self.model_name = model_name
         self.original_error = original_error
+        # `200` is a placeholder meaning "some 2xx we did not record", not a
+        # measurement — `create` returns 201. Reporting the real status needs the
+        # client to thread it through to `_parse`, which returns parsed JSON and
+        # not the response object, so it is a wider change than this one. Prefer
+        # `error_code` over `status_code` when branching on this exception.
         super().__init__(message, status_code, None, "response_parsing_failed")
