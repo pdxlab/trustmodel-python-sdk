@@ -81,12 +81,8 @@ class TestMeasuredZeroIsNotNull:
         assert score.assessment_status == "scored"
 
     def test_zero_and_none_are_distinguishable(self):
-        measured = EvaluationScore(
-            category="safety", score=0.0, assessment_status="scored"
-        )
-        absent = EvaluationScore(
-            category="safety", score=None, assessment_status="not_assessed"
-        )
+        measured = EvaluationScore(category="safety", score=0.0, assessment_status="scored")
+        absent = EvaluationScore(category="safety", score=None, assessment_status="not_assessed")
         # Falsiness cannot tell these apart — which is exactly why consumers
         # must branch on assessment_status or an `is None` check.
         assert not measured.score
@@ -100,9 +96,7 @@ class TestBackwardCompatibility:
     """Responses from a gateway predating TRUS-1967 must parse unchanged."""
 
     def test_legacy_payload_without_new_fields(self):
-        score = EvaluationScore(
-            category="accuracy", score=91.0, max_score=100.0
-        )
+        score = EvaluationScore(category="accuracy", score=91.0, max_score=100.0)
         assert score.score == 91.0
         # Defaults keep old payloads meaningful rather than ambiguous.
         assert score.assessment_status == "scored"
