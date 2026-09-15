@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+## [3.7.0] — 2026-09-15
+
 ### Changed
 - **`EvaluationScore.score` is now `Optional[float]`** (TRUS-1977, supporting
   TRUS-1967). A trust dimension can be *not assessed* — no source for it on
