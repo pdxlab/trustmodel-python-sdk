@@ -360,7 +360,9 @@ evaluation = client.evaluations.create_custom_endpoint(
     api_endpoint="https://api.yourcompany.com/v1",
     api_key="your-api-key",
     model_identifier="your-model-id",
-    vendor_identifier="openai",  # Determines which validator to use
+    # vendor_identifier omitted on purpose: the gateway then routes on
+    # api_endpoint, which is unambiguous. Pass one only if you need a
+    # specific validator - see the table below.
     model_name="My Custom Model",  # Optional display name
     categories=["safety", "bias"]
 )
@@ -370,13 +372,29 @@ evaluation = client.evaluations.create_custom_endpoint(
 
 Get the list programmatically with `client.config.get().vendors["custom"]`, or use one of these:
 
+**Known good** - one catalog row each, so they resolve unambiguously:
+
 | Identifier | Use For |
 |------------|---------|
-| `openai` | OpenAI-compatible APIs (vLLM, LiteLLM, etc.) - **default** |
 | `ollama` | Ollama |
 | `huggingface` | Hugging Face Inference Endpoints |
 | `azure_ai` | Azure AI / Azure OpenAI Service |
+
+**Ambiguous** - each shares its identifier with a public catalog vendor:
+
+| Identifier | Use For |
+|------------|---------|
+| `openai` | OpenAI-compatible APIs (vLLM, LiteLLM, etc.) |
 | `xai` | Google Vertex AI |
+
+> `openai` **is no longer the default.** Before 3.7.0 the SDK sent it whenever you
+> omitted `vendor_identifier`, which is what routed custom-endpoint evaluations to
+> the public vendor of the same name. It now sends nothing unless you ask.
+>
+> Both of these resolve to their **public** vendor on a gateway that predates
+> aurora-gateway#671, so a custom endpoint is evaluated as a public catalog model.
+> With #671 they resolve to the custom row correctly. Omit `vendor_identifier`
+> and neither question arises.
 
 > `bedrock` is **not** a custom-endpoint identifier. It exists in the catalog as a
 > public vendor only, so pairing it with `api_endpoint` returns
