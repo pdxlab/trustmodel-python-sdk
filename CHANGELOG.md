@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+### Changed
+- **`EvaluationScore.score` is now `Optional[float]`** (TRUS-1977, supporting
+  TRUS-1967). A trust dimension can be *not assessed* — no source for it on
+  that run — which the gateway represents as `null`. Every release up to and
+  including 3.6.0 declared `score` as a required, non-`Optional` float and
+  raised `pydantic.ValidationError` on a null **inside the calling process**;
+  `Evaluation.scores` was the path that hit it.
+  - **`null` is not `0`.** A `null` score means the dimension had no source; a
+    measured `0.0` is a real failing score. Branch on `assessment_status` or an
+    explicit `is None` check — **never on falsiness**, which cannot tell them
+    apart.
+  - The 0–100 range constraint still applies to actual numbers, so this
+    widening does not weaken validation.
+
+### Added
+- **`EvaluationScore.assessment_status`** — `"scored"` or `"not_assessed"`.
+  Defaults to `"scored"` so responses from a gateway predating this change
+  parse unchanged rather than becoming ambiguous.
+- **`EvaluationScore.not_assessed_reason`** — why the dimension was not
+  assessed; `None` when scored.
+
+### Notes
+- This release is **necessary but not sufficient** on its own: it does nothing
+  for an install that has not upgraded. The gateway therefore negotiates the
+  response shape per client on the `X-SDK-Version` header the SDK already
+  sends, and withholds a `null` score from clients that cannot parse one. No
+  caller receives a not-assessed dimension until the gateway's cutoff is set to
+  the published version of this release (TRUS-1985).
+
 ## [3.6.0] — 2026-08-31
 
 ### Added
