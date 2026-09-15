@@ -406,7 +406,7 @@ Get the list programmatically with `client.config.get().vendors["custom"]`, or u
 **Examples:**
 
 ```python
-# Ollama endpoint (uses default "openai" validator)
+# Ollama endpoint — no vendor_identifier, so the gateway routes on api_endpoint
 evaluation = client.evaluations.create_custom_endpoint(
     api_endpoint="http://localhost:11434/v1",
     api_key="ollama",  # Ollama doesn't require a real key
