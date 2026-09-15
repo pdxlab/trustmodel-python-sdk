@@ -58,8 +58,37 @@ class EvaluationScore(BaseModel):
     """Individual evaluation score for a category."""
 
     category: str
-    score: float = Field(..., ge=0.0, le=100.0, description="Score between 0 and 100")
+    # TRUS-1967 / TRUS-1977: `score` is Optional because a dimension may be
+    # *not assessed* — no source for it existed on this run — which is
+    # categorically different from a measured 0.0. Branch on
+    # `assessment_status`, never on falsiness of `score`: 0.0 is a real,
+    # measured, failing score and must not be confused with "no data".
+    #
+    # This was `float = Field(..., ge=0.0, le=100.0)` in every release up to
+    # and including 3.6.0, which raised ValidationError on a null.
+    score: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        le=100.0,
+        description=(
+            "Score between 0 and 100, or None when the dimension was not "
+            "assessed (see assessment_status). None is NOT equivalent to 0."
+        ),
+    )
     max_score: float = Field(default=1.0, description="Maximum possible score")
+    assessment_status: str = Field(
+        default="scored",
+        description=(
+            "'scored' when this dimension was measured (including a measured "
+            "0.0); 'not_assessed' when no source for it existed on this run, in "
+            "which case score is None. Defaults to 'scored' so responses from "
+            "gateways predating TRUS-1967 parse unchanged."
+        ),
+    )
+    not_assessed_reason: Optional[str] = Field(
+        default=None,
+        description="Why the dimension was not assessed; None when scored.",
+    )
     details: Optional[Dict[str, Any]] = Field(default=None, description="Additional score details")
 
 
