@@ -4,7 +4,7 @@ Evaluations endpoint wrapper for the TrustModel SDK.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type, TypeVar
 
 from ..exceptions import ResponseParsingError
 from ..models.evaluation import Evaluation, EvaluationResult
@@ -12,6 +12,12 @@ from ..utils.validation import validate_categories
 
 if TYPE_CHECKING:
     from ..client import TrustModelClient
+
+
+# `_parse` is generic so a call site returning it keeps the model type it
+# asked for. Typed as `Any` it satisfied mypy at the definition and then
+# failed at every caller with `no-any-return`.
+T = TypeVar("T")
 
 
 def _describe_parse_error(error: Exception) -> str:
@@ -36,7 +42,7 @@ def _describe_parse_error(error: Exception) -> str:
     return ", ".join(described) or type(error).__name__
 
 
-def _parse(model_cls: Any, payload: Dict[str, Any]) -> Any:
+def _parse(model_cls: Type[T], payload: Dict[str, Any]) -> T:
     """Build a response model, converting a parse failure into a TrustModelError.
 
     pydantic raises ``ValidationError``, which is not a ``TrustModelError``, so

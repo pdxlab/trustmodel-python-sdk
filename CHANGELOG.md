@@ -50,6 +50,17 @@ behavior change.
   is unambiguous.
   - **Behavior change for callers relying on the old default.** Pass
     `vendor_identifier` explicitly to keep the previous request shape.
+
+### Documentation
+- **The custom-endpoint vendor table in `README.md` was wrong in two ways.**
+  `bedrock` was listed as a usable identifier; it has only a public catalog row,
+  so pairing it with `api_endpoint` now returns
+  `400 vendor_not_custom_endpoint_capable` from the gateway (TRUS-1924) rather
+  than silently evaluating a public catalog model against the caller's key. It
+  was never supported - the server change makes the failure explicit. `ollama`
+  was missing from the same table despite being a real custom vendor.
+  - Prefer `client.config.get().vendors["custom"]`, which is generated from the
+    same predicate the server enforces and stays correct as the catalog changes.
   - The docstring's advertised list is corrected: `bedrock` removed (no custom
     vendor row exists for it), `ollama` added, and `openai` / `xai` marked
     ambiguous pending the gateway-side fix.
