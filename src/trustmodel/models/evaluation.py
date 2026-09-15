@@ -27,7 +27,7 @@ class EvaluationStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     PAYMENT_PENDING = "payment_pending"
-    # Added in 3.7.0. The server has emitted all four since well before then;
+    # The server has emitted all four since well before they were added here;
     # the enum simply did not carry them.
     PAYMENT_FAILED = "payment_failed"
     DATA_PULL_PENDING = "data_pull_pending"

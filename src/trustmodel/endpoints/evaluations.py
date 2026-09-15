@@ -278,7 +278,7 @@ class EvaluationsEndpoint:
                 - "ollama": Ollama endpoints
                 Ambiguous, pending a gateway fix - passing either currently
                 resolves to the public vendor of the same name:
-                - "openai": OpenAI-compatible (was the default before 3.7.0)
+                - "openai": OpenAI-compatible (the default up to and including 3.7.0)
                 - "xai": Google Vertex AI endpoints
             model_name: Human-readable model name (optional)
             model_config_name: Custom name for this evaluation (optional)

@@ -388,7 +388,7 @@ and one of them resolves to the wrong vendor entirely:
 | `openai` | Shared with the public OpenAI catalog vendor. Which one you reach depends on the gateway version - see the note below. |
 | `xai` | **Does not reach X.AI / Grok.** The catalog's custom row for Google Vertex AI carries `xai` as its identifier, so this routes a request to Vertex AI. |
 
-> `openai` **is no longer the default.** Before 3.7.0 the SDK sent it whenever you
+> `openai` **is no longer the default.** Up to and including 3.7.0 the SDK sent it whenever you
 > omitted `vendor_identifier`, which is what routed custom-endpoint evaluations to
 > the public vendor of the same name. It now sends nothing unless you ask.
 >
