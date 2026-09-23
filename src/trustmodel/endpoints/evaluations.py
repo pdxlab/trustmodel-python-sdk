@@ -4,13 +4,76 @@ Evaluations endpoint wrapper for the TrustModel SDK.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type, TypeVar
 
+from ..exceptions import ResponseParsingError
 from ..models.evaluation import Evaluation, EvaluationResult
 from ..utils.validation import validate_categories
 
 if TYPE_CHECKING:
     from ..client import TrustModelClient
+
+
+# `_parse` is generic so a call site returning it keeps the model type it
+# asked for. Typed as `Any` it satisfied mypy at the definition and then
+# failed at every caller with `no-any-return`.
+T = TypeVar("T")
+
+
+def _describe_parse_error(error: Exception) -> str:
+    """Summarize a parse failure by field and error type, never by value.
+
+    pydantic's own string form embeds the offending input, which would put
+    response content into any log line or traceback that renders the exception.
+    The field location and the kind of mismatch are what actually diagnose a
+    shape drift.
+    """
+    errors = getattr(error, "errors", None)
+    if not callable(errors):
+        return type(error).__name__
+    try:
+        details = errors()
+    except Exception:
+        return type(error).__name__
+    described = []
+    for detail in details:
+        location = ".".join(str(part) for part in detail.get("loc", ())) or "<root>"
+        described.append(f"{location} ({detail.get('type', 'unknown')})")
+    return ", ".join(described) or type(error).__name__
+
+
+def _parse(model_cls: Type[T], payload: Dict[str, Any]) -> T:
+    """Build a response model, converting a parse failure into a TrustModelError.
+
+    pydantic raises ``ValidationError``, which is not a ``TrustModelError``, so
+    it escapes every consumer's ``except TrustModelError`` and lands as a raw
+    traceback. That has already cost us once: the server grew four run statuses
+    ``EvaluationStatus`` did not carry, and ``get_result()`` died on them
+    mid-poll. Converting here closes the hole for any future response-shape
+    drift rather than just that one enum gap.
+
+    ``from None``, not ``from error``: ``__cause__`` puts the pydantic message —
+    which embeds the offending response values — into every traceback, so
+    ``logger.exception()`` would print exactly what ``_describe_parse_error``
+    strips out. The full detail stays reachable on ``.original_error`` for a
+    caller who asks for it.
+
+    ``(TypeError, ValueError)`` rather than bare ``Exception``: pydantic's
+    ``ValidationError`` subclasses ``ValueError``, so response-shape drift is
+    still caught, while a genuine SDK-side bug is not answered with "this SDK
+    may be out of date - try pip install -U", which sends the user after an
+    upgrade that cannot help.
+    """
+    try:
+        return model_cls(**payload)
+    except (TypeError, ValueError) as error:
+        raise ResponseParsingError(
+            f"Could not parse the API response into {model_cls.__name__}: "
+            f"{_describe_parse_error(error)}. This SDK may be out of date - "
+            "try 'pip install -U trustmodel'.",
+            model_name=model_cls.__name__,
+            original_error=error,
+        ) from None
 
 
 class EvaluationsEndpoint:
@@ -117,7 +180,7 @@ class EvaluationsEndpoint:
                 request_data[key] = value
 
         response = self._client.post("/sdk/v1/evaluate/", data=request_data)
-        return Evaluation(**response)
+        return _parse(Evaluation, response)
 
     def create_from_template(
         self,
@@ -176,14 +239,14 @@ class EvaluationsEndpoint:
                 request_data[key] = value
 
         response = self._client.post("/sdk/v1/evaluate/", data=request_data)
-        return Evaluation(**response)
+        return _parse(Evaluation, response)
 
     def create_custom_endpoint(
         self,
         api_endpoint: str,
         api_key: str,
         model_identifier: str,
-        vendor_identifier: str = "openai",
+        vendor_identifier: Optional[str] = None,
         model_name: Optional[str] = None,
         model_config_name: Optional[str] = None,
         system_prompt: Optional[str] = None,
@@ -202,14 +265,21 @@ class EvaluationsEndpoint:
             api_endpoint: Your OpenAI-compatible API endpoint URL
             api_key: API key for your endpoint
             model_identifier: Model identifier to use in API calls
-            vendor_identifier: Vendor identifier for the custom endpoint. Determines
-                which validator is used. Defaults to "openai".
-                Available options:
-                - "openai": Others/OpenAI-compatible (default, works for Ollama, vLLM, etc.)
+            vendor_identifier: Optional vendor identifier, selecting which
+                connection validator the API runs against your endpoint. Omit it
+                (the default) unless you need a specific validator: the value is
+                what the gateway dispatches on, and several identifiers are
+                shared with public catalog vendors, which sends the request down
+                the public-model path and drops your api_endpoint. Omitting it
+                routes on api_endpoint instead, which is unambiguous.
+                Known-good options:
                 - "huggingface": Hugging Face endpoints
                 - "azure_ai": Azure AI endpoints
+                - "ollama": Ollama endpoints
+                Ambiguous, pending a gateway fix - passing either currently
+                resolves to the public vendor of the same name:
+                - "openai": OpenAI-compatible (the default up to and including 3.7.0)
                 - "xai": Google Vertex AI endpoints
-                - "bedrock": AWS Bedrock endpoints
             model_name: Human-readable model name (optional)
             model_config_name: Custom name for this evaluation (optional)
             system_prompt: The agent's system prompt text (optional). When provided,
@@ -249,10 +319,17 @@ class EvaluationsEndpoint:
             "api_endpoint": api_endpoint,
             "api_key": api_key,
             "model_identifier": model_identifier,
-            "vendor_identifier": vendor_identifier,
             "evaluation_type": "custom",
             "trigger_source": trigger_source,
         }
+
+        # Sent only when asked for. An unconditional default made the gateway
+        # dispatch on the vendor identifier rather than on api_endpoint, and
+        # vendor identifiers are not unique - "openai", "xai" and "bedrock" each
+        # resolve to a public catalog vendor first, so a custom-endpoint request
+        # was served as a public-model evaluation with api_endpoint dropped.
+        if vendor_identifier:
+            request_data["vendor_identifier"] = vendor_identifier
 
         if model_name:
             request_data["model_name"] = model_name
@@ -269,7 +346,7 @@ class EvaluationsEndpoint:
                 request_data[key] = value
 
         response = self._client.post("/sdk/v1/evaluate/", data=request_data)
-        return Evaluation(**response)
+        return _parse(Evaluation, response)
 
     def list(self, status: Optional[str] = None) -> List[Evaluation]:
         """
@@ -302,7 +379,7 @@ class EvaluationsEndpoint:
             # Development format or fallback: try "evaluations" key, then empty list
             eval_data = response.get("evaluations", [])
 
-        return [Evaluation(**eval) for eval in eval_data]
+        return [_parse(Evaluation, eval) for eval in eval_data]
 
     def get(self, evaluation_id: int) -> Evaluation:
         """
@@ -322,7 +399,7 @@ class EvaluationsEndpoint:
             ...         print(f"{score.category}: {score.score}")
         """
         response = self._client.get(f"/sdk/v1/evaluations/{evaluation_id}/")
-        return Evaluation(**response)
+        return _parse(Evaluation, response)
 
     def get_result(self, evaluation_id: int) -> EvaluationResult:
         """
@@ -342,7 +419,7 @@ class EvaluationsEndpoint:
             ...         print(f"{cs['category']}: {cs['score']}")
         """
         response = self._client.get(f"/sdk/v1/evaluations/{evaluation_id}/result/")
-        return EvaluationResult(**response)
+        return _parse(EvaluationResult, response)
 
     def get_status(self, evaluation_id: int) -> Dict:
         """

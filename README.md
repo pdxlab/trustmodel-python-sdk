@@ -360,7 +360,9 @@ evaluation = client.evaluations.create_custom_endpoint(
     api_endpoint="https://api.yourcompany.com/v1",
     api_key="your-api-key",
     model_identifier="your-model-id",
-    vendor_identifier="openai",  # Determines which validator to use
+    # vendor_identifier omitted on purpose: the gateway then routes on
+    # api_endpoint, which is unambiguous. Pass one only if you need a
+    # specific validator - see the table below.
     model_name="My Custom Model",  # Optional display name
     categories=["safety", "bias"]
 )
@@ -370,18 +372,50 @@ evaluation = client.evaluations.create_custom_endpoint(
 
 Get the list programmatically with `client.config.get().vendors["custom"]`, or use one of these:
 
+**Known good** - one catalog row each, so they resolve unambiguously:
+
 | Identifier | Use For |
 |------------|---------|
-| `openai` | OpenAI-compatible APIs (Ollama, vLLM, LiteLLM, etc.) - **default** |
+| `ollama` | Ollama |
 | `huggingface` | Hugging Face Inference Endpoints |
 | `azure_ai` | Azure AI / Azure OpenAI Service |
-| `xai` | Google Vertex AI |
-| `bedrock` | AWS Bedrock |
+
+**Do not pass these** - each shares its identifier with a public catalog vendor,
+and one of them resolves to the wrong vendor entirely:
+
+| Identifier | What actually happens |
+|------------|-----------------------|
+| `openai` | Shared with the public OpenAI catalog vendor. Which one you reach depends on the gateway version - see the note below. |
+| `xai` | **Does not reach X.AI / Grok.** The catalog's custom row for Google Vertex AI carries `xai` as its identifier, so this routes a request to Vertex AI. |
+
+> `openai` **is no longer the default.** Up to and including 3.7.0 the SDK sent it whenever you
+> omitted `vendor_identifier`, which is what routed custom-endpoint evaluations to
+> the public vendor of the same name. It now sends nothing unless you ask.
+>
+> **Why `openai` is version-dependent.** Before aurora-gateway#671 it resolved to
+> the *public* OpenAI vendor, so your custom endpoint was quietly evaluated as a
+> public catalog model. After #671 it resolves to the custom row. Either way you
+> are relying on which row happens to sort first.
+>
+> **Why `xai` is simply wrong.** The gateway derives identifiers by substring
+> match, and `xai` is a substring of `google_vertexai` - so the Vertex AI custom
+> row had its own identifier overwritten. Passing `xai` reaches Vertex AI, not
+> X.AI. Tracked separately; do not rely on either behaviour.
+>
+> **Omit `vendor_identifier` and none of this applies.** The gateway then routes
+> on `api_endpoint`, which is unique to your request.
+
+> `bedrock` is **not** a custom-endpoint identifier. It exists in the catalog as a
+> public vendor only, so pairing it with `api_endpoint` returns
+> `400 vendor_not_custom_endpoint_capable` (TRUS-1924). Earlier versions of this
+> table listed it; that was never supported and now fails fast instead of
+> silently evaluating a public catalog model. Prefer the programmatic list above
+> — it is generated from the same predicate the server enforces.
 
 **Examples:**
 
 ```python
-# Ollama endpoint (uses default "openai" validator)
+# Ollama endpoint — no vendor_identifier, so the gateway routes on api_endpoint
 evaluation = client.evaluations.create_custom_endpoint(
     api_endpoint="http://localhost:11434/v1",
     api_key="ollama",  # Ollama doesn't require a real key

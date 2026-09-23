@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+Targets the next **minor** (3.8.0), not a patch — both entries below carry a
+behavior change. 3.7.0 shipped separately while this was in review and does not
+contain them.
+
+### Added
+- **`ResponseParsingError`** (subclass of `APIError`, and so of
+  `TrustModelError`). Raised when a 2xx response cannot be parsed into its
+  model. Every `Evaluation` / `EvaluationResult` construction in
+  `client.evaluations` now routes through the guard, so a response-shape drift
+  reaches callers through the error path they already have rather than as a raw
+  pydantic `ValidationError` that no `except TrustModelError` catches.
+  - `str()` on it reports only field locations and error types, never the
+    offending values, so response content does not ride into caller logs. The
+    full pydantic error stays available on `.original_error`.
+- **The four missing `EvaluationStatus` members**: `payment_failed`,
+  `data_pull_pending`, `cancelled`, `retryable_failure`. aurora-gateway has
+  emitted all nine run statuses for some time while this enum carried five, and
+  because it is a strict pydantic field on `EvaluationResult`, `get_result()`
+  raised on any run that reached one of the four - `cancelled` among them,
+  which is a normal terminal state a customer can trigger themselves. A parity
+  test now pins the enum against aurora-gateway's
+  `ReportEvaluationRunStatusChoices`.
+  - Adding members is additive for equality checks, but it can break a consumer
+    doing an exhaustive `if/elif/else: raise` over the old five values. Hence a
+    minor rather than a patch.
+
+### Fixed
+- **`evaluations.create_custom_endpoint()` no longer defaults
+  `vendor_identifier` to `"openai"`.** The gateway dispatches on
+  `vendor_identifier` before it considers `api_endpoint`, and vendor
+  identifiers are not unique - `openai`, `xai` and `bedrock` each resolve to a
+  public catalog vendor first. A custom-endpoint request was therefore served
+  as a public-model evaluation, on a serializer that has no `api_endpoint` field
+  and drops it. In the ordinary case the request then fails with
+  `400 model_vendor_not_found` naming a vendor the caller never chose - so the
+  custom-endpoint path simply did not work for these identifiers. Where the
+  `model_identifier` also matches a public catalog entry it goes further: the
+  key meant for the private endpoint is sent to the public vendor for BYOK
+  validation and, if it validates, stored as a BYOK credential for that vendor
+  while a public catalog model is evaluated and billed in place of the
+  customer's. Omitting the field lets the gateway route on `api_endpoint`, which
+  is unambiguous.
+  - **Behavior change for callers relying on the old default.** Pass
+    `vendor_identifier` explicitly to keep the previous request shape.
+
+### Documentation
+- **The custom-endpoint vendor table in `README.md` was wrong in two ways.**
+  `bedrock` was listed as a usable identifier; it has only a public catalog row,
+  so pairing it with `api_endpoint` now returns
+  `400 vendor_not_custom_endpoint_capable` from the gateway (TRUS-1924) rather
+  than silently evaluating a public catalog model against the caller's key. It
+  was never supported - the server change makes the failure explicit. `ollama`
+  was missing from the same table despite being a real custom vendor.
+  - Prefer `client.config.get().vendors["custom"]`, which is generated from the
+    same predicate the server enforces and stays correct as the catalog changes.
+  - The docstring's advertised list is corrected: `bedrock` removed (no custom
+    vendor row exists for it), `ollama` added, and `openai` / `xai` marked
+    ambiguous pending the gateway-side fix.
+  - The gateway-side fix - prefer a `vendor_type="custom"` match when
+    `api_endpoint` is present, and clean up the duplicate `vendor_identifier`
+    rows - is tracked separately and is what fully closes this.
+
 ## [3.7.0] — 2026-09-15
 
 ### Changed

@@ -12,13 +12,27 @@ from trustmodel.compat import BaseModel, ConfigDict, Field
 
 
 class EvaluationStatus(str, Enum):
-    """Status of an evaluation run."""
+    """Status of an evaluation run.
+
+    Mirrors ``ReportEvaluationRunStatusChoices`` in aurora-gateway
+    (``report/choices.py``). Keep the two in step: this enum is a strict
+    pydantic field on ``EvaluationResult``, so a status the server emits and
+    this enum lacks makes ``get_result()`` raise on a perfectly valid run.
+    ``COMPLETED``, ``FAILED`` and ``CANCELLED`` are the terminal states
+    (``TERMINAL_RUN_STATUSES`` server-side); the rest may still move.
+    """
 
     PROCESSING = "processing"
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
     PAYMENT_PENDING = "payment_pending"
+    # The server has emitted all four since well before they were added here;
+    # the enum simply did not carry them.
+    PAYMENT_FAILED = "payment_failed"
+    DATA_PULL_PENDING = "data_pull_pending"
+    CANCELLED = "cancelled"
+    RETRYABLE_FAILURE = "retryable_failure"
 
 
 class ApplicationType(str, Enum):
