@@ -10,6 +10,21 @@ import trustmodel
 from trustmodel.exceptions import ResponseParsingError, TrustModelError
 from trustmodel.models.evaluation import EvaluationStatus
 
+# aurora-gateway's ReportEvaluationRunStatusChoices (report/choices.py).
+# Mirrored by hand because this repo cannot import the gateway; the parity test
+# below is what catches the two drifting apart, which has now happened twice.
+AURORA_RUN_STATUSES = (
+    "processing",
+    "payment_pending",
+    "payment_failed",
+    "data_pull_pending",
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+    "retryable_failure",
+)
+
 
 class TestEvaluationsEndpoint:
     """Test the EvaluationsEndpoint class."""
@@ -195,22 +210,6 @@ class TestEvaluationsEndpoint:
 
     # --- run-status parity and the response parse guard ----------------------
 
-    # aurora-gateway's ReportEvaluationRunStatusChoices (report/choices.py).
-    # Mirrored by hand because this repo cannot import the gateway; the parity
-    # test below is what catches the two drifting apart, which has now happened
-    # twice.
-    AURORA_RUN_STATUSES = (
-        "processing",
-        "payment_pending",
-        "payment_failed",
-        "data_pull_pending",
-        "running",
-        "completed",
-        "failed",
-        "cancelled",
-        "retryable_failure",
-    )
-
     @pytest.fixture
     def mock_result_response(self):
         """Mock response for the evaluation result endpoint."""
@@ -239,7 +238,7 @@ class TestEvaluationsEndpoint:
         """EvaluationStatus is a strict pydantic field on EvaluationResult, so a
         status the server emits and this enum lacks makes get_result() raise on a
         perfectly valid run."""
-        assert {status.value for status in EvaluationStatus} == set(self.AURORA_RUN_STATUSES)
+        assert {status.value for status in EvaluationStatus} == set(AURORA_RUN_STATUSES)
 
     @pytest.mark.parametrize("status", AURORA_RUN_STATUSES)
     def test_get_result_parses_every_server_status(self, client, mock_result_response, status):
@@ -273,11 +272,29 @@ class TestEvaluationsEndpoint:
         assert "status" in message
         assert "some_status_from_the_future" not in message
 
+    def test_create_custom_endpoint_is_guarded(self, client, mock_evaluation_response):
+        """The last `_parse` site without one.
+
+        `create_custom_endpoint` had four tests, none of which sent a malformed
+        response — so its guard executed on every run and was observed by
+        nothing. Found by enumerating all six call sites rather than fixing the
+        one a review happened to name."""
+        broken = dict(mock_evaluation_response)
+        broken["status"] = "a_status_this_sdk_does_not_know"
+        with patch.object(client, "post", return_value=broken):
+            with pytest.raises(ResponseParsingError) as excinfo:
+                client.evaluations.create_custom_endpoint(
+                    api_endpoint="https://my-company.invalid/v1",
+                    api_key="synthetic-not-a-real-key",
+                    model_identifier="llama-3-70b",
+                )
+        assert "status" in str(excinfo.value)
+        assert "a_status_this_sdk_does_not_know" not in str(excinfo.value)
+
     def test_create_from_template_is_guarded(self, client, mock_evaluation_response):
         """`create_from_template` routes through `_parse` like every other
         endpoint, so an unparseable response must raise ResponseParsingError
-        rather than a bare pydantic ValidationError. It was the one call site
-        with no guard test."""
+        rather than a bare pydantic ValidationError."""
         broken = dict(mock_evaluation_response)
         broken["status"] = "a_status_this_sdk_does_not_know"
         with patch.object(client, "post", return_value=broken):
