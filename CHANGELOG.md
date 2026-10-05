@@ -5,6 +5,61 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [3.9.0] - 2026-10-05
+
+Targets a **minor**, not a patch: the fix below changes what a `fail_open`
+caller receives when Aurora is unreachable.
+
+### Fixed
+- **`fail_mode` is now applied to Aurora transport failures** (TRUS-2159).
+  `guardrails.decide()` wrapped the Edge call in exception handling but not the
+  Aurora one, so an Aurora `TransportError` propagated to the caller and the
+  `fail_mode` block was unreachable whenever Aurora was configured. Direct HTTP
+  agents, which have no `edge_url` and therefore reach Aurora on every call,
+  never had `fail_mode` applied at all.
+
+  **Behavior change — read this if you catch exceptions around `decide()`.**
+  With `fail_mode="open"`, an Aurora *availability* failure now returns
+  `Decision(verdict="allow", rule_id="fail_open", stale=True)` instead of
+  raising. A caller who previously relied on catching that exception to
+  implement their own fallback will now receive an allow and see no exception.
+  This is the documented contract finally taking effect — a caller who sets
+  `fail_open` is making an availability trade-off deliberately, and it should
+  hold regardless of which transport was in play — but it is a real change in
+  observable behavior, hence the minor bump.
+
+  With `fail_mode="closed"` the same failure now raises `EdgeUnreachableError`,
+  a documented public exception, rather than letting an internal transport
+  error escape.
+
+  **`fail_mode` governs availability only.** These continue to propagate, even
+  under `fail_mode="open"`:
+
+  | Condition | Treatment |
+  |---|---|
+  | Connect error, timeout, unparseable 2xx body | availability → `fail_mode` applies |
+  | 5xx | availability → `fail_mode` applies |
+  | 400 / 404 / 422 | propagates — a malformed request must not become a permit |
+  | 401 / 403 | propagates — a bad credential must never become "allow everything" |
+  | 429 | propagates — allowing on rate-limit would let a caller exceed the limit by exceeding it |
+
+  Absorbing any of those would convert a caller's bug, or a misconfigured key,
+  into a silent allow — a worse defect than the one being fixed.
+
+- The fail-open `Decision` now reports the transport that actually failed in
+  `source`, and names Edge, Aurora, or both in `reason`, so a `stale=True`
+  allow stays diagnosable.
+
+### Unchanged
+- **Edge transport behavior is identical.** Edge still falls back on *any*
+  transport error, 4xx included; the SDK does not interpret Edge's 4xx
+  semantics. The availability classifier is consulted only on the Aurora path,
+  and a regression suite pins this.
+- `TransportError` remains internal and is deliberately not exported. A
+  non-availability Aurora failure therefore still surfaces as an internal
+  exception type, which is not part of the public exception surface. Tracked as
+  a separate concern, out of scope here.
+
 ## [3.8.0] - 2026-10-05
 
 Targets the next **minor** (3.8.0), not a patch — both entries below carry a

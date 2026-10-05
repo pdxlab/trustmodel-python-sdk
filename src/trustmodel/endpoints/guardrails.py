@@ -209,8 +209,21 @@ class GuardrailsEndpoint:
         Raises:
             ValidationError: tool is empty / agent_id missing when
                 Aurora is the only path.
-            EdgeUnreachableError: Edge failed AND no Aurora fallback
-                available AND ``fail_mode == "closed"``.
+            EdgeUnreachableError: no transport could produce a decision
+                AND ``fail_mode == "closed"``. Since TRUS-2159 this covers
+                an Aurora *availability* failure (connect, timeout, 5xx,
+                unparseable body) as well as an Edge one — previously an
+                Aurora failure escaped as an internal transport error and
+                ``fail_mode`` never applied to it.
+
+        Note:
+            ``fail_mode`` governs availability only. A 4xx from Aurora —
+            400/404/422 (bad request), 401/403 (bad credentials) or 429
+            (rate limited) — always propagates, even under
+            ``fail_mode="open"``. Absorbing those would turn a caller's
+            bug or a misconfigured key into a silent allow. They surface
+            as an internal transport error, which is not currently part
+            of the public exception surface.
         """
         if not tool:
             raise ValidationError("guardrails.decide(): `tool` is required")
@@ -251,6 +264,7 @@ class GuardrailsEndpoint:
 
         # ── Edge primary ────────────────────────────────────────────
         last_edge_error: Optional[BaseException] = None
+        last_aurora_error: Optional[TransportError] = None
         if edge is not None:
             try:
                 body = _build_edge_body(
@@ -293,31 +307,65 @@ class GuardrailsEndpoint:
                 agent_id=agent_id,
                 policy_name=resolved_policy_name,
             )
-            raw = aurora.post("/api/v1/guardrails/check", body, timeout=self._client._timeout)
-            return _decision_from_aurora(raw)
+            try:
+                raw = aurora.post("/api/v1/guardrails/check", body, timeout=self._client._timeout)
+            except TransportError as exc:
+                # TRUS-2159: before this, the Aurora call was unguarded, so a
+                # TransportError propagated and the fail_mode block below was
+                # unreachable whenever Aurora was configured — which is always,
+                # for a Direct HTTP agent with no edge_url. A caller who asked
+                # for fail_open got an exception instead of the documented allow.
+                #
+                # Only availability failures are absorbed. A 4xx/401/403/429 is
+                # re-raised: turning a malformed request or a bad credential into
+                # an allow would be a far worse bug than the one being fixed.
+                if not exc.is_availability_failure:
+                    raise
+                logger.info(
+                    "trustmodel.guardrails.aurora_failed",
+                    extra={"reason": str(exc), "status_code": exc.status_code},
+                )
+                last_aurora_error = exc
+            else:
+                return _decision_from_aurora(raw)
 
         # ── Neither succeeded: fail_mode decides ────────────────────
+        # TRUS-2159: reachable now for an Aurora availability failure too, not
+        # only when Aurora was never configured.
+        last_error = last_aurora_error or last_edge_error
+        # Which transport we got furthest with — the fail-open Decision reports
+        # it so a ``stale=True`` allow stays diagnosable.
+        attempted = "aurora" if last_aurora_error is not None else "edge"
+        if last_edge_error is not None and last_aurora_error is not None:
+            unreachable = "Edge and Aurora unreachable"
+        elif last_aurora_error is not None:
+            unreachable = "Aurora unreachable"
+        elif aurora is None:
+            # Preserved wording: pinned by test_fail_closed_edge_down_no_aurora_raises.
+            unreachable = "Edge unreachable and no Aurora fallback configured"
+        else:
+            unreachable = "Edge unreachable"
+
         if self._client.fail_mode == "open":
             logger.warning(
                 "trustmodel.guardrails.fail_open",
-                extra={"last_error": str(last_edge_error) if last_edge_error else None},
+                extra={
+                    "last_error": str(last_error) if last_error else None,
+                    "transport": attempted,
+                },
             )
             return Decision(
                 verdict="allow",
                 rule_id="fail_open",
                 reason=(
-                    "Edge unreachable and fail_mode=open"
-                    + (f": {last_edge_error}" if last_edge_error else "")
+                    f"{unreachable} and fail_mode=open" + (f": {last_error}" if last_error else "")
                 ),
-                source="edge",
+                source=attempted,
                 stale=True,
             )
         raise EdgeUnreachableError(
-            (
-                "Edge unreachable and no Aurora fallback configured "
-                "(fail_mode=closed)" + (f": {last_edge_error}" if last_edge_error else "")
-            ),
-            last_error=last_edge_error if isinstance(last_edge_error, Exception) else None,
+            (f"{unreachable} (fail_mode=closed)" + (f": {last_error}" if last_error else "")),
+            last_error=last_error if isinstance(last_error, Exception) else None,
         )
 
 
