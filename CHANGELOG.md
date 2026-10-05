@@ -5,7 +5,7 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [Unreleased]
+## [3.8.0] - 2026-10-05
 
 Targets the next **minor** (3.8.0), not a patch — both entries below carry a
 behavior change. 3.7.0 shipped separately while this was in review and does not
