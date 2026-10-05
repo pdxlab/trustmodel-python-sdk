@@ -788,3 +788,263 @@ class TestClientDefaultAgentId:
             client.guardrails.decide(tool="email.send", policy_name="default")
 
         assert captured["json"]["agent_id"] == "sophia-agent"
+
+
+# ── TRUS-2159: fail_mode on the Aurora path ───────────────────────────
+
+
+class TestTransportErrorClassification:
+    """Unit-level truth table for ``TransportError.is_availability_failure``.
+
+    The behavioural tests below exercise this through ``decide()``; this
+    class pins the rule directly so a future edit to the status ranges
+    fails here first, with an unambiguous message.
+    """
+
+    @pytest.mark.parametrize(
+        "status_code",
+        [None, 500, 502, 503, 504, 599],
+        ids=["no-status", "500", "502", "503", "504", "599"],
+    )
+    def test_availability_failures(self, status_code):
+        assert TransportError("boom", status_code=status_code).is_availability_failure
+
+    @pytest.mark.parametrize(
+        "status_code",
+        [400, 401, 403, 404, 422, 429, 301, 302],
+        ids=["400", "401", "403", "404", "422", "429", "301", "302"],
+    )
+    def test_caller_errors_are_not_availability_failures(self, status_code):
+        assert not TransportError("nope", status_code=status_code).is_availability_failure
+
+
+class TestFailModeAuroraPath:
+    """TRUS-2159. Before the fix the Aurora call was unguarded, so the
+    fail_mode block was unreachable whenever Aurora was configured.
+    """
+
+    def _aurora_only(self, fail_mode="open"):
+        """No edge_url — Aurora is the only transport, as for every
+        Direct HTTP agent."""
+        return trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            base_url="https://aurora.example",
+            fail_mode=fail_mode,
+        )
+
+    # ── availability failures are absorbed by fail_mode ──────────────
+
+    def test_fail_open_aurora_connect_error_returns_synthetic_allow(self):
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(
+            client._session,
+            "post",
+            side_effect=requests.exceptions.ConnectionError("no route to host"),
+        ):
+            decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert decision.verdict == "allow"
+        assert decision.rule_id == "fail_open"
+        assert decision.stale is True
+        # The transport that actually failed, so a stale allow stays diagnosable.
+        assert decision.source == "aurora"
+        assert "Aurora unreachable" in decision.reason
+
+    def test_fail_open_aurora_timeout_returns_synthetic_allow(self):
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(
+            client._session, "post", side_effect=requests.exceptions.Timeout("read timeout")
+        ):
+            decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert decision.verdict == "allow"
+        assert decision.stale is True
+
+    @pytest.mark.parametrize("status_code", [500, 502, 503])
+    def test_fail_open_aurora_5xx_returns_synthetic_allow(self, status_code):
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(status_code, {"detail": "upstream exploded"}),
+        ):
+            decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert decision.verdict == "allow"
+        assert decision.stale is True
+
+    def test_fail_open_aurora_non_json_body_returns_synthetic_allow(self):
+        """A 200 whose body will not parse means no decision was obtained."""
+        client = self._aurora_only(fail_mode="open")
+        bad = Mock(spec=requests.Response)
+        bad.status_code = 200
+        bad.json.side_effect = ValueError("not json")
+        bad.text = "<html>502 Bad Gateway</html>"
+
+        with patch.object(client._session, "post", return_value=bad):
+            decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert decision.verdict == "allow"
+        assert decision.stale is True
+
+    def test_fail_closed_aurora_unreachable_raises_documented_error(self):
+        """fail_closed must refuse through the documented public exception,
+        not leak the internal TransportError."""
+        client = self._aurora_only(fail_mode="closed")
+        with patch.object(
+            client._session, "post", side_effect=requests.exceptions.ConnectionError("down")
+        ):
+            with pytest.raises(EdgeUnreachableError) as exc_info:
+                client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert "Aurora unreachable" in str(exc_info.value)
+        assert isinstance(exc_info.value.last_error, TransportError)
+
+    def test_fail_open_both_transports_fail_names_the_last_error(self):
+        client = trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            edge_url="http://edge.local:8080",
+            base_url="https://aurora.example",
+            fail_mode="open",
+        )
+        with patch.object(
+            client._session,
+            "post",
+            side_effect=requests.exceptions.ConnectionError("everything is down"),
+        ) as mock_post:
+            decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert mock_post.call_count == 2  # edge attempted, then aurora
+        assert decision.verdict == "allow"
+        assert decision.stale is True
+        assert decision.source == "aurora"
+        assert "Edge and Aurora unreachable" in decision.reason
+        assert "everything is down" in decision.reason
+
+    # ── caller errors are NOT absorbed, even under fail_open ─────────
+
+    @pytest.mark.parametrize(
+        "status_code",
+        [400, 404, 422],
+        ids=["400-bad-request", "404-not-found", "422-unprocessable"],
+    )
+    def test_fail_open_does_not_swallow_4xx(self, status_code):
+        """A malformed request must never become a permit. This is the
+        failure mode that makes a naive ``except TransportError`` wrap
+        dangerous: the request was answered, just rejected."""
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(status_code, {"detail": "bad request"}),
+        ):
+            with pytest.raises(TransportError) as exc_info:
+                client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert exc_info.value.status_code == status_code
+
+    @pytest.mark.parametrize("status_code", [401, 403], ids=["401", "403"])
+    def test_fail_open_does_not_swallow_auth_errors(self, status_code):
+        """A bad or expired credential must not silently become
+        "allow everything" — the most dangerous place to fail open."""
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(status_code, {"detail": "unauthorized"}),
+        ):
+            with pytest.raises(TransportError) as exc_info:
+                client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert exc_info.value.status_code == status_code
+
+    def test_fail_open_does_not_swallow_429(self):
+        """Rate limited is not availability: allowing on 429 would let a
+        caller exceed their limit by exceeding it."""
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(429, {"detail": "slow down"}),
+        ):
+            with pytest.raises(TransportError) as exc_info:
+                client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert exc_info.value.status_code == 429
+
+    # ── regressions ──────────────────────────────────────────────────
+
+    def test_successful_aurora_call_is_unchanged(self):
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(200, _aurora_response(decision="deny")),
+        ):
+            decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert decision.verdict == "deny"
+        assert decision.source == "aurora"
+        assert decision.stale is False
+        assert decision.rule_id == "aurora-rule-1"
+
+    def test_missing_agent_id_still_raises_validation_error_not_fail_open(self):
+        """The agent_id guard sits before the transport call and is a caller
+        error — fail_open must not convert it into an allow."""
+        client = self._aurora_only(fail_mode="open")
+        with patch.object(client._session, "post") as mock_post:
+            with pytest.raises(ValidationError):
+                client.guardrails.decide(tool="email.send", policy_name="default")
+
+        mock_post.assert_not_called()
+
+
+class TestEdgeBehaviourUnchangedByTRUS2159:
+    """The classifier is consulted ONLY on the Aurora path.
+
+    Edge deliberately falls back on *any* transport error, 4xx included —
+    ``test_edge_400_falls_back_to_aurora`` states the intent: the SDK does
+    not interpret Edge's 4xx semantics. These pin that the TRUS-2159
+    classifier did not leak into the Edge branch.
+    """
+
+    def _client(self, fail_mode="open"):
+        return trustmodel.TrustModelClient(
+            api_key="tm-test-key_12345",
+            edge_url="http://edge.local:8080",
+            base_url="https://aurora.example",
+            fail_mode=fail_mode,
+        )
+
+    @pytest.mark.parametrize(
+        "status_code", [400, 401, 403, 429, 500, 503], ids=lambda s: f"edge-{s}"
+    )
+    def test_every_edge_status_still_falls_back_to_aurora(self, status_code):
+        client = self._client()
+
+        def side_effect(url, **kwargs):
+            if "edge.local" in url:
+                return _http_response(status_code, {"detail": "edge said no"})
+            return _http_response(200, _aurora_response())
+
+        with patch.object(client._session, "post", side_effect=side_effect) as mock_post:
+            decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert mock_post.call_count == 2
+        assert decision.source == "aurora"
+        assert decision.verdict == "allow"
+
+    def test_edge_4xx_then_aurora_4xx_propagates_the_aurora_error(self):
+        """Edge's 4xx is swallowed as before; Aurora's is not. The caller
+        sees the Aurora failure, not a fail_open allow."""
+        client = self._client(fail_mode="open")
+        with patch.object(
+            client._session,
+            "post",
+            return_value=_http_response(400, {"detail": "bad request"}),
+        ):
+            with pytest.raises(TransportError) as exc_info:
+                client.guardrails.decide(tool="email.send", agent_id="a-1")
+
+        assert exc_info.value.status_code == 400
+        assert "aurora" in str(exc_info.value).lower()

@@ -45,6 +45,41 @@ class TransportError(Exception):
         self.cause = cause
         super().__init__(message)
 
+    @property
+    def is_availability_failure(self) -> bool:
+        """True when this failure means "the service could not answer".
+
+        TRUS-2159. ``fail_mode`` is an availability trade-off: a caller who
+        sets ``fail_open`` is saying "keep my agent running if TrustModel is
+        unreachable". It is NOT a blanket "turn every error into an allow" —
+        so only failures that genuinely mean *we could not get a decision*
+        may be absorbed by it.
+
+        Availability (fail_mode may apply):
+          * no ``status_code`` at all — connect error, timeout, or a 2xx
+            whose body would not parse. Nothing was decided.
+          * 5xx — the service accepted the request and broke.
+
+        Everything else propagates, deliberately:
+          * 400 / 404 / 422 — the request itself is wrong. Allowing it would
+            convert a caller's bug into a permit.
+          * 401 / 403 — bad or expired credentials. A misconfigured key must
+            never silently become "allow everything"; that is the one failure
+            mode where failing open is most dangerous and least expected.
+          * 429 — rate limited. Treating this as availability would let a
+            caller exceed their limit *by* exceeding it.
+          * 3xx — unexpected here (redirects are followed by default), so it
+            is not evidence the service was unavailable.
+
+        Consulted only on the Aurora path. Edge deliberately falls back on
+        *any* transport error, including 4xx — see
+        ``test_edge_400_falls_back_to_aurora``; the SDK does not interpret
+        Edge's 4xx semantics, and TRUS-2159 did not change that.
+        """
+        if self.status_code is None:
+            return True
+        return 500 <= self.status_code <= 599
+
 
 class RuntimeTransport(ABC):
     """Abstract HTTP transport for runtime decide() calls."""
