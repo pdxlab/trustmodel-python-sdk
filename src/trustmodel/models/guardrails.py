@@ -43,6 +43,13 @@ class Decision:
         stale: ``True`` only when Edge returned a stale-policy fallback
             verdict (Aurora is always ``False``).
         source: ``"edge"`` or ``"aurora"`` — which transport answered.
+        policy_action: The governance action the matched rule asked for:
+            ``"allow"``, ``"deny"``, ``"redact"``, or ``"audit"``. Equal to
+            ``verdict`` except for an ``audit`` rule, where ``verdict`` is
+            ``"allow"`` (the call is permitted) and ``policy_action`` is
+            ``"audit"`` (it was recorded as a governance event). Enforce on
+            ``verdict``; read this to know the call was audited. Defaults
+            to ``verdict`` when not supplied.
     """
 
     verdict: str
@@ -56,6 +63,11 @@ class Decision:
     trust_score: int | None = None
     stale: bool = False
     source: str = "edge"
+    policy_action: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.policy_action:
+            object.__setattr__(self, "policy_action", self.verdict)
 
     def applied_args(self, args: Mapping[str, Any]) -> dict[str, Any]:
         """Return a deep copy of ``args`` with redacted JSON paths nulled.

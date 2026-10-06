@@ -5,6 +5,26 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [Unreleased]
+
+Targets a **minor**: the Edge normalization below changes a `verdict` value.
+
+### Added
+- **`Decision.policy_action`** (TRUS-2158) — the governance action the matched
+  rule asked for: `allow`, `deny`, `redact`, or `audit`. An `audit` rule permits
+  the call and records it; until now the SDK reported it as a plain
+  `verdict == "allow"` from Aurora with no way to learn it was audited. Enforce
+  on `verdict`; read `policy_action` to tell an audited call from an ordinary
+  permit. Defaults to `verdict` when the server does not supply it.
+
+### Changed
+- **Edge `verdict: "audit"` now normalizes to `verdict="allow"`,
+  `policy_action="audit"`** (TRUS-2158). Edge sent the raw action as the
+  verdict, outside the documented `allow`/`deny`/`redact` vocabulary, so the
+  same rule produced different verdicts depending on which transport answered.
+  **Behavior change:** code that compared `verdict == "audit"` must switch to
+  `policy_action == "audit"`.
+
 ## [3.9.0] - 2026-10-05
 
 Targets a **minor**, not a patch: the fix below changes what a `fail_open`
