@@ -419,6 +419,14 @@ def _build_aurora_body(
 # ── response normalizers ──────────────────────────────────────────────
 
 
+# TRUS-2158: an ``audit`` rule permits the call and records it. Edge sends it
+# as ``verdict: "audit"``; Aurora sends ``decision: "allow"`` plus
+# ``policy_action: "audit"`` (older Aurora: only ``evidence.rails_action``).
+# Both normalize to ``verdict="allow", policy_action="audit"`` so ``verdict``
+# stays in its documented allow/deny/redact vocabulary.
+_AUDIT = "audit"
+
+
 def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
     redactions = raw.get("redactions") or []
     if not isinstance(redactions, list):
@@ -426,8 +434,13 @@ def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
     framework_tags = raw.get("matched_framework_tags") or []
     if not isinstance(framework_tags, list):
         framework_tags = []
+    verdict = str(raw.get("verdict", ""))
+    policy_action = verdict
+    if verdict == _AUDIT:
+        verdict = "allow"
     return Decision(
-        verdict=str(raw.get("verdict", "")),
+        verdict=verdict,
+        policy_action=policy_action,
         rule_id=str(raw.get("rule_id", "") or ""),
         reason=str(raw.get("reason", "") or ""),
         redactions=[str(p) for p in redactions],
@@ -454,8 +467,14 @@ def _decision_from_aurora(raw: Dict[str, Any]) -> Decision:
         policy_id = None
     trust_score = raw.get("trust_score")
     trust_score_int = int(trust_score) if isinstance(trust_score, (int, float)) else None
+    verdict = str(raw.get("decision", ""))
+    policy_action = str(raw.get("policy_action", "") or "")
+    if not policy_action:
+        audited = verdict == "allow" and evidence.get("rails_action") == _AUDIT
+        policy_action = _AUDIT if audited else verdict
     return Decision(
-        verdict=str(raw.get("decision", "")),
+        verdict=verdict,
+        policy_action=policy_action,
         rule_id=str(evidence.get("rule_id", "") or ""),
         reason=str(raw.get("reason", "") or ""),
         redactions=redactions,
