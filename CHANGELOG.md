@@ -5,9 +5,11 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [Unreleased]
+## [3.9.0] - 2026-10-06
 
-Targets a **minor**: the Edge normalization below changes a `verdict` value.
+Targets a **minor**, not a patch: two changes below alter observable behavior —
+what a `fail_open` caller receives when Aurora is unreachable (TRUS-2159), and the
+`verdict` value Edge reports for an audited call (TRUS-2158).
 
 ### Added
 - **`Decision.policy_action`** (TRUS-2158) — the governance action the matched
@@ -24,11 +26,6 @@ Targets a **minor**: the Edge normalization below changes a `verdict` value.
   same rule produced different verdicts depending on which transport answered.
   **Behavior change:** code that compared `verdict == "audit"` must switch to
   `policy_action == "audit"`.
-
-## [3.9.0] - 2026-10-05
-
-Targets a **minor**, not a patch: the fix below changes what a `fail_open`
-caller receives when Aurora is unreachable.
 
 ### Fixed
 - **`fail_mode` is now applied to Aurora transport failures** (TRUS-2159).
