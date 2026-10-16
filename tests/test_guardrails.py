@@ -630,6 +630,33 @@ class TestBoundPolicy:
         with pytest.raises(ValidationError):
             client.guardrails.bound_policy(slug="xspan-agent-edge")
 
+    # TRUS-2342 — the slug went into the path unencoded and ``urljoin``
+    # resolves dot segments, so ``".."`` requested
+    # ``/api/v1/guardrails/policy/`` with the caller's key. Only what the
+    # server route (Django ``<slug:slug>``) accepts may reach the URL.
+    @patch("trustmodel.client.requests.Session.request")
+    def test_valid_slug_charset_reaches_url_TRUS_2342(self, mock_request):
+        mock_request.return_value = _http_response(200, self._response())
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        client.guardrails.bound_policy(slug="synthetic-agent_1")
+        args, kwargs = mock_request.call_args
+        url = kwargs.get("url") or (args[1] if len(args) > 1 else "")
+        assert url.endswith("/api/v1/guardrails/agents/synthetic-agent_1/policy/")
+
+    @pytest.mark.parametrize(
+        "slug",
+        ["..", ".", "a/b", "x?y=1", "x#y", " a", "a ", "agent\n", "a%2Fb", "agént", None, 123],
+    )
+    @patch("trustmodel.client.requests.Session.request")
+    def test_unsafe_slug_raises_without_request_TRUS_2342(self, mock_request, slug):
+        client = trustmodel.TrustModelClient(api_key="tm-test-key")
+        with pytest.raises(ValidationError) as exc:
+            client.guardrails.bound_policy(slug=slug)
+        mock_request.assert_not_called()
+        # The rejected value is never repeated in the message.
+        if isinstance(slug, str) and len(slug.strip()) > 2:
+            assert slug.strip() not in str(exc.value)
+
 
 # ── TRUS-1556 P2: policy_name deprecation on decide() (3.2.2 → 3.3) ────
 
