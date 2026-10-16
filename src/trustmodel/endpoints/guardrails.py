@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from ..exceptions import EdgeUnreachableError, ValidationError
 from ..models.guardrails import Decision
+from ..utils.validation import validate_slug
 from ._runtime_transport import (
     AuroraTransport,
     EdgeTransport,
@@ -100,6 +101,9 @@ class GuardrailsEndpoint:
                 }
 
         Raises:
+            ValidationError before any request when ``slug`` is not a
+            non-empty string of ASCII letters, digits, ``-`` and ``_``
+            (TRUS-2342) — the same set the server route accepts.
             APIError with ``status_code=404`` when the agent or the org's
             policy set is missing. Distinguish by inspecting the
             response body's ``error`` key (``"agent_not_found"`` vs
@@ -110,9 +114,7 @@ class GuardrailsEndpoint:
         signal, not a bug — treat 404 with an empty body as "not
         rolled out to this env yet".
         """
-        if not slug:
-            raise ValidationError("bound_policy() requires a non-empty slug")
-        path = f"/api/v1/guardrails/agents/{slug}/policy/"
+        path = f"/api/v1/guardrails/agents/{validate_slug(slug)}/policy/"
         response = self._client.get(path)
         # ``client.get`` returns the parsed body directly (post-P4b, may be
         # a list — but this endpoint always returns a dict, so we cast to

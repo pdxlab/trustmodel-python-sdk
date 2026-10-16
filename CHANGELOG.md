@@ -5,6 +5,18 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [Unreleased]
+
+### Fixed
+- **`guardrails.bound_policy(slug=...)` rejects a slug the server route would
+  not accept** (TRUS-2342). The slug went into the URL path unencoded, and
+  `urljoin` resolves dot segments, so `bound_policy(slug="..")` requested
+  `/api/v1/guardrails/policy/` with the caller's key; `/`, `?` and `#` likewise
+  added path segments, a query or a fragment. A slug must now be a non-empty
+  string of ASCII letters, digits, `-` and `_` (Django's `<slug:slug>`), or
+  `ValidationError` is raised before any request. The message does not repeat
+  the rejected value. Slugs the server could resolve are unaffected.
+
 ## [3.9.0] - 2026-10-06
 
 Targets a **minor**, not a patch: two changes below alter observable behavior —
