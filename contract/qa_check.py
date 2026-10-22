@@ -8,9 +8,14 @@ must be under .pdxqa.com. Prints step results, never the key or org id.
 
     pip install . && python contract/qa_check.py
 
+TRUSTMODEL_CONTRACT_SCOPE: "all" (default; the nightly run here) or "decide"
+(aurora-gateway's QA deploy runs this after every deploy). "decide" skips the
+evaluation and agentic steps, which start real QA runs and cost credits.
+
 Env: TRUSTMODEL_CONTRACT_BASE_URL, TRUSTMODEL_CONTRACT_API_KEY,
-     TRUSTMODEL_CONTRACT_ORG_ID, TRUSTMODEL_CONTRACT_EVAL_MODEL,
-     TRUSTMODEL_CONTRACT_EVAL_VENDOR, TRUSTMODEL_CONTRACT_EVAL_CATEGORY
+     TRUSTMODEL_CONTRACT_ORG_ID, TRUSTMODEL_CONTRACT_SCOPE, and for "all":
+     TRUSTMODEL_CONTRACT_EVAL_MODEL, TRUSTMODEL_CONTRACT_EVAL_VENDOR,
+     TRUSTMODEL_CONTRACT_EVAL_CATEGORY
 """
 
 import json
@@ -38,6 +43,10 @@ def require_env(name):
         raise SystemExit(f"{name} is not set")
     return value
 
+
+scope = os.environ.get("TRUSTMODEL_CONTRACT_SCOPE") or "all"
+if scope not in ("all", "decide"):
+    raise SystemExit('TRUSTMODEL_CONTRACT_SCOPE must be "all" or "decide"')
 
 base_url = require_env("TRUSTMODEL_CONTRACT_BASE_URL")
 if not (urlparse(base_url).hostname or "").endswith(".pdxqa.com"):
@@ -148,8 +157,10 @@ for tool, verdict, rule_id in EXPECTED:
         f"guardrails.decide({tool}) is a policy {verdict} from Aurora",
         check_decide(tool, verdict, rule_id),
     )
-step("evaluations.create() returns a run id that get() can fetch", check_evaluation)
-step("agentic.evaluate() accepts a trace", check_agentic)
+# Credit-spending steps: nightly only.
+if scope == "all":
+    step("evaluations.create() returns a run id that get() can fetch", check_evaluation)
+    step("agentic.evaluate() accepts a trace", check_agentic)
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)
