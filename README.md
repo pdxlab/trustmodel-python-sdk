@@ -1740,6 +1740,8 @@ AgentCert is TrustModel's Certificate Authority for AI agents — the "padlock f
 
 Issuing a cert is org-authenticated (any API key); verifying is public.
 
+> ⚠️ **AgentCert ships in this package — `pip install trustmodel`.** Do not `pip install agentcert` or `npm i agentcert`: neither is ours. The npm one forwards to an unrelated assurance product (Witnora); the PyPI one is a different project.
+
 ### Issue and verify (SDK)
 
 ```python
