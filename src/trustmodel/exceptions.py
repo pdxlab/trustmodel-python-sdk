@@ -136,28 +136,73 @@ class ConnectionValidationError(APIError):
 
 class EdgeUnreachableError(TrustModelError):
     """
-    Raised by ``client.guardrails.decide()`` when:
+    Raised by ``client.guardrails.decide()`` when no transport produced a
+    decision and none of them *answered*:
 
-      * ``edge_url`` is configured AND Edge is unreachable, AND
-      * no Aurora fallback is available (no ``api_key`` configured), AND
-      * ``fail_mode == "closed"`` (the default — fail-safe).
+      * ``fail_mode == "closed"`` (the default — fail-safe) and Edge, or
+        Aurora, could not be reached; or
+      * either mode, when the failure carried no evidence of a network
+        outage (TRUS-2170): a host name that does not exist, a TLS failure,
+        or an error with no recognizable cause, on Edge or on Aurora. Such a
+        failure may never have reached the server, so it does not fail open.
 
     The decision was *not* made. Callers should treat this as a hard
     failure of the policy enforcement layer and refuse to proceed with
     the tool call (the same as a ``"deny"`` verdict would).
 
-    Set ``fail_mode="open"`` on the client to swap this exception for a
-    synthetic ``Decision(verdict="allow", rule_id="fail_open", ...)``
-    when availability matters more than enforcement.
+    With ``fail_mode="open"``, a genuine outage (refused, reset or timed-out
+    connection, unreachable host or network, temporary DNS failure) returns
+    a synthetic ``Decision(verdict="allow", rule_id="fail_open", ...)``
+    instead. An Edge that answered raises :class:`EdgeRefusedError`.
 
     Attributes:
-        last_error: The underlying transport error from the Edge call
-            (e.g. ``requests.exceptions.ConnectionError``,
-            ``requests.exceptions.Timeout``). ``None`` if the cause was
-            non-exception (e.g. 5xx status).
+        last_error: The internal transport error behind the failure, if
+            any. Its message carries exception class and error-code names
+            only; the original exception is on ``last_error.cause``.
     """
 
     def __init__(self, message: str, last_error: Optional[Exception] = None) -> None:
+        self.last_error = last_error
+        super().__init__(message)
+
+
+class EdgeRefusedError(TrustModelError):
+    """
+    Raised by ``client.guardrails.decide()`` when Edge *answered* without a
+    usable decision and no Aurora decision replaced it (TRUS-2170):
+
+      * any HTTP status other than 2xx — 401 for a revoked or rotated
+        credential, 403, 429, 5xx (including Edge's own 503 for a cold policy
+        cache), a 3xx (redirects from Edge are not followed) — even if the
+        connection dropped while the body was being read;
+      * a 2xx whose body could not be read, is not a JSON object, or carries
+        no valid verdict.
+
+    Raised in **both** fail modes. An answer is a decision about this call,
+    not an outage, so ``fail_mode="open"`` never turns it into an allow.
+    Same rule as the Node SDK's ``edge_refused`` and the MCP server's
+    guardrails tool.
+
+    Deliberately not a subclass of :class:`EdgeUnreachableError`, so a
+    caller can tell "Edge refused" from "Edge was down". Treat both as a
+    refusal to run the tool call.
+
+    Attributes:
+        status_code: The HTTP status Edge answered with. ``None`` for a
+            malformed 2xx reply, and for an error status the client's retry
+            adapter consumed and the SDK could not recover.
+        last_error: The internal transport error. Edge's reply body is on
+            ``last_error.response_text``, never in the message.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: Optional[int] = None,
+        last_error: Optional[Exception] = None,
+    ) -> None:
+        self.status_code = status_code
         self.last_error = last_error
         super().__init__(message)
 

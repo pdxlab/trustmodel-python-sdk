@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from typing import List, Optional
+from urllib.parse import urlsplit
 
 from ..exceptions import ValidationError
 
@@ -104,3 +105,45 @@ def validate_slug(slug: object) -> str:
             "Slug must be non-empty and contain only letters, numbers, underscores, and hyphens"
         )
     return slug
+
+
+_EDGE_URL_MESSAGE = (
+    "edge_url (or TRUSTMODEL_EDGE_URL) must be an absolute http(s) URL with no "
+    "credentials, query, fragment or whitespace, e.g. http://trustmodel-edge:8080"
+)
+
+
+def validate_edge_url(edge_url: object) -> None:
+    """
+    Validate the Edge sidecar URL before ``guardrails.decide()`` uses it (TRUS-2170).
+
+    A URL that cannot be requested as-is (no scheme, a typo, an unparseable
+    port) failed every call before any I/O, and under ``fail_mode="open"``
+    each failure became an allow: one configuration value disabled the
+    guardrail for a whole deployment. Credentials in the URL would make
+    ``requests`` send Basic auth in place of the Edge Bearer token, and a
+    query or fragment would make ``{edge_url}/v1/decide`` hit the wrong
+    path. Same rule as the Node SDK's ``resolveEdgeUrl``.
+
+    Called from ``decide()``, not the client constructor, so an Edge setting
+    cannot break evaluations, credits or the CLI. The rejected value is
+    deliberately not repeated in the message: it can carry credentials.
+
+    Raises:
+        ValidationError: If the URL is not usable as described above.
+    """
+    if not isinstance(edge_url, str) or any(ch.isspace() for ch in edge_url):
+        raise ValidationError(_EDGE_URL_MESSAGE)
+    try:
+        parts = urlsplit(edge_url)
+        parts.port  # noqa: B018 - raises ValueError for a non-numeric or out-of-range port
+    except ValueError:
+        raise ValidationError(_EDGE_URL_MESSAGE) from None
+    if (
+        parts.scheme.lower() not in ("http", "https")
+        or not parts.hostname
+        or "@" in parts.netloc
+        or "?" in edge_url
+        or "#" in edge_url
+    ):
+        raise ValidationError(_EDGE_URL_MESSAGE)
