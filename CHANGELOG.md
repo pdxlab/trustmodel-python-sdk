@@ -49,6 +49,14 @@ caller receives for an Edge HTTP error.
   still apply `fail_mode`, as TRUS-2159 shipped them. The Node SDK's handling of
   Aurora failures is tracked separately.
 
+- **The org API key is no longer sent to Edge** (TRUS-2170). With both
+  `api_key` and `edge_url` set, the session's `Authorization: Bearer <api_key>`
+  header was merged into every Edge request, so the Aurora credential went to
+  whatever `edge_url` pointed at. Edge requests now carry only Edge's own OAuth
+  bearer (when `auth=` is configured) or no `Authorization` header. Aurora
+  requests are unchanged. A real Edge rejected the API key with 401 anyway, so
+  no decision changes.
+
 - **An Aurora 429 no longer fails open** (TRUS-2170). TRUS-2159 documented that
   a 429 always propagates, but once the retry adapter consumed it the status was
   lost and it was treated as unavailability. The status is now recovered.

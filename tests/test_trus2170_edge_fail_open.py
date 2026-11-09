@@ -1341,3 +1341,44 @@ class TestAuroraFailModeNeedsOutageEvidence:
         ]
         assert len(records) == 1
         assert records[0].__dict__["network_outage"] is False
+
+
+# ── 13. Argus review (PR #66): the org API key never reaches Edge ─────
+
+
+class TestEdgeNeverReceivesTheApiKey:
+    """In API-key mode the client's session carries ``Authorization: Bearer
+    <api_key>``. Before this fix requests merged it into the Edge call, so the
+    org's Aurora credential went to whatever edge_url pointed at."""
+
+    def test_api_key_is_not_sent_to_edge(self, edge):
+        edge.reply(200, _edge_body(verdict="deny"))
+        client = trustmodel.TrustModelClient(
+            api_key=SYNTHETIC_KEY, edge_url=edge.url, fail_mode="closed"
+        )
+        assert _decide(client).source == "edge"
+        sent = {k.lower(): val for k, val in edge.requests[0]["headers"].items()}
+        assert "authorization" not in sent
+        assert SYNTHETIC_KEY not in repr(edge.requests[0]["headers"])
+
+    def test_api_key_still_reaches_aurora_on_fallback(self, edge, aurora):
+        edge.reply(503, {"detail": "synthetic"})
+        client = _edge_and_aurora(edge.url, aurora.url, "closed")
+        assert _decide(client).source == "aurora"
+        edge_sent = {k.lower() for k in edge.requests[0]["headers"]}
+        aurora_sent = {k.lower(): val for k, val in aurora.requests[0]["headers"].items()}
+        assert "authorization" not in edge_sent
+        assert aurora_sent["authorization"] == f"Bearer {SYNTHETIC_KEY}"
+
+    def test_oauth_bearer_is_still_sent_to_edge(self, edge):
+        edge.reply(200, _edge_body(verdict="allow"))
+        client = trustmodel.TrustModelClient(api_key=None, edge_url=edge.url, fail_mode="closed")
+        client._auth = _Token("Bearer synthetic-edge-jwt")
+        _decide(client)
+        sent = {k.lower(): val for k, val in edge.requests[0]["headers"].items()}
+        assert sent["authorization"] == "Bearer synthetic-edge-jwt"
+
+    def test_edge_only_sends_no_authorization(self, edge):
+        edge.reply(200, _edge_body(verdict="allow"))
+        _decide(_edge_only(edge.url, "closed"))
+        assert "authorization" not in {k.lower() for k in edge.requests[0]["headers"]}

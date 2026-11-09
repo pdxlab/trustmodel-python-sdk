@@ -218,8 +218,11 @@ class RuntimeTransport(ABC):
         the ``Decision.source`` field."""
 
     @abstractmethod
-    def get_auth_headers(self) -> Dict[str, str]:
+    def get_auth_headers(self) -> Dict[str, Optional[str]]:
         """Per-call auth headers. Empty for unauthenticated transports.
+
+        A ``None`` value removes a header the shared session would otherwise
+        add (``requests`` drops ``None``-valued headers when merging).
 
         Extension points for future Edge auth (SVID / JWT / mTLS /
         service tokens) override this. The public ``decide()`` API never
@@ -281,10 +284,15 @@ class EdgeTransport(RuntimeTransport):
     def name(self) -> str:
         return "edge"
 
-    def get_auth_headers(self) -> Dict[str, str]:
+    def get_auth_headers(self) -> Dict[str, Optional[str]]:
         if self._auth_provider is not None:
             return {"Authorization": self._auth_provider.authorization_header()}
-        return {}
+        # TRUS-2170: the shared session carries ``Authorization: Bearer <api_key>``
+        # in API-key mode, and requests would merge it into this call, sending
+        # the org's Aurora credential to whatever edge_url points at. Edge
+        # authenticates with its own JWT (or nothing, pre-TRUS-1270), so the
+        # header is removed here rather than inherited.
+        return {"Authorization": None}
 
     def post(
         self,
@@ -337,7 +345,7 @@ class AuroraTransport(RuntimeTransport):
     def name(self) -> str:
         return "aurora"
 
-    def get_auth_headers(self) -> Dict[str, str]:
+    def get_auth_headers(self) -> Dict[str, Optional[str]]:
         # OAuth mode: ask the provider for a fresh bearer per call. The
         # provider caches + refreshes near expiry; calling each time is
         # cheap when cached and correct when refresh is due.
@@ -371,7 +379,7 @@ def _post_json(
     transport: str,
     url: str,
     body: Dict[str, Any],
-    headers: Dict[str, str],
+    headers: Dict[str, Optional[str]],
     timeout: float,
     *,
     follow_redirects: bool,
@@ -458,7 +466,7 @@ def _post_json(
         response.close()
 
 
-def _check_request(transport: str, body: Dict[str, Any], headers: Dict[str, str]) -> None:
+def _check_request(transport: str, body: Dict[str, Any], headers: Dict[str, Optional[str]]) -> None:
     """Reject a request that cannot be sent as-is, before any I/O (TRUS-2170).
 
     Done here rather than left to ``requests``: older ``requests`` (< 2.27)
@@ -474,6 +482,8 @@ def _check_request(transport: str, body: Dict[str, Any], headers: Dict[str, str]
             "args must be JSON-serializable, with no NaN or Infinity."
         ) from None
     for name, value in headers.items():
+        if value is None:
+            continue  # removes a session default; nothing is sent
         valid = isinstance(value, str) and "\r" not in value and "\n" not in value
         if valid:
             try:

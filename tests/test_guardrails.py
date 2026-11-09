@@ -150,8 +150,13 @@ class TestEdgeSuccess:
         ) as mock_post:
             client.guardrails.decide(tool="email.send", args={"to": "x@y.z"})
 
+        # TRUS-2170: the per-request headers must *remove* the session's default
+        # Authorization (the org API key), not merely omit it: requests merges
+        # session headers into the call. The real-session check is
+        # test_trus2170_edge_fail_open.py::TestEdgeNeverReceivesTheApiKey.
         sent_headers = mock_post.call_args[1]["headers"]
-        assert "Authorization" not in sent_headers
+        assert "Authorization" in sent_headers
+        assert sent_headers["Authorization"] is None
 
 
 # ── Edge failover ─────────────────────────────────────────────────────
