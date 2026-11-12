@@ -1759,6 +1759,36 @@ class TestOAuthTokenFetchFailureIsClassified:
         assert info.value.status_code is None
         assert not [r for r in edge.requests if r["path"].endswith("/v1/decide")]
 
+    @pytest.mark.parametrize(
+        "status,body",
+        [(200, ["tok"]), (200, "tok"), (200, None), (401, ["x"]), (500, "x"), (400, 7)],
+        ids=["2xx-list", "2xx-string", "2xx-null", "401-list", "500-string", "400-number"],
+    )
+    def test_edge_token_reply_not_an_object_is_refused(self, edge, status, body):
+        """Argus review 5: a non-object JSON reply raised a raw TypeError or
+        AttributeError from the provider, past this classification."""
+        edge.route("/oauth/token", status, body)
+        with pytest.raises(EdgeRefusedError) as info:
+            _decide(_edge_issued_client(edge.url, "open"))
+        assert "token request refused" in str(info.value)
+
+    def test_edge_token_reply_not_an_object_falls_back_to_aurora(self, edge, aurora):
+        edge.route("/oauth/token", 200, ["tok"])
+        aurora.route("/guardrails/check", 200, _aurora_body(decision="deny"))
+        client = _edge_issued_client(edge.url, "open", base_url=aurora.url)
+        decision = _decide(client)
+        assert (decision.source, decision.verdict) == ("aurora", "deny")
+
+    @pytest.mark.parametrize("mode", ["open", "closed"])
+    def test_aurora_token_reply_not_an_object_never_allows(self, aurora, mode):
+        aurora.route("/oauth/token", 200, ["tok"])
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(aurora.url), edge_url="", fail_mode=mode, max_retries=0
+        )
+        with pytest.raises(TrustModelError):
+            _decide(client)
+        assert not [r for r in aurora.requests if r["path"].endswith("/guardrails/check")]
+
     def test_edge_token_host_nxdomain_open_never_allows(self):
         url = "http://token.synthetic.test:8080"
         with _token_fault(socket.gaierror(socket.EAI_NONAME, "not known")):

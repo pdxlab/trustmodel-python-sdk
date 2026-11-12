@@ -95,6 +95,17 @@ def _post_token(base_url: str, data: Dict[str, str], timeout: int) -> TokenRespo
     except ValueError:
         payload = {"error": response.text or "unknown_error"}
 
+    # TRUS-2170: valid JSON that is not an object (a list, string, number or
+    # null) raised a raw TypeError (2xx) or AttributeError (error status) here,
+    # outside the SDK's exception types. A 2xx without a token object is a
+    # failed token request; an error status keeps its status as the error.
+    if not isinstance(payload, dict):
+        if 200 <= response.status_code < 300:
+            raise TrustModelError(
+                f"OAuth token response is a JSON {type(payload).__name__}, not an object"
+            )
+        payload = {}
+
     if 200 <= response.status_code < 300:
         return TokenResponse(**payload)
 

@@ -147,6 +147,12 @@ caller receives for an Edge HTTP error.
   failure is visible. Removing POST retries (TRUS-2344) closes this.
 
 ### Fixed
+- **An OAuth token reply that is valid JSON but not an object** (a list, string,
+  number or `null`) raised a raw `TypeError` (2xx) or `AttributeError` (error
+  status) from every OAuth-authenticated call (TRUS-2170). A 2xx now raises
+  `TrustModelError`. An error status raises `AuthenticationError` (4xx) or
+  `TrustModelError` (5xx), with the HTTP status as the error. In `decide()`, Edge's
+  token endpoint replying this way is an Edge refusal.
 - **A non-numeric `latency_ms` in a reply no longer raises `ValueError`**; it is
   reported as `0.0` (TRUS-2170).
 - **`guardrails.bound_policy(slug=...)` rejects a slug the server route would
