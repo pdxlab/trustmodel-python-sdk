@@ -178,6 +178,14 @@ class GuardrailsEndpoint:
         """
         if not (self._client._api_key or getattr(self._client, "_auth", None)):
             return None
+        # TRUS-2170: with ``auth=OAuthClientCredentials(base_url=<edge>)`` and no
+        # explicit base_url, the client's base URL is Edge itself (TRUS-1270, the
+        # README's Edge setup). A "fallback" there posts to Edge's 404 Aurora
+        # path, and that internal error replaced EdgeRefusedError and fail_mode.
+        # Aurora at Edge's origin is not an Aurora: the client is Edge-only.
+        edge_url = getattr(self._client, "edge_url", None)
+        if edge_url and same_origin(self._client._base_url, edge_url):
+            return None
         return AuroraTransport(
             self._client._base_url,
             session=self._client._session,

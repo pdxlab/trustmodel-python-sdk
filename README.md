@@ -1794,7 +1794,9 @@ auth = OAuthClientCredentials(client_id="...", client_secret="...",
 client = TrustModelClient(auth=auth, edge_url=edge_url)
 ```
 
-A bearer token goes only to the origin that issued it. The SDK sends the OAuth bearer to Edge only when the provider's `base_url` has the same scheme, host and port as `edge_url`. An Aurora-issued token, and the org API key, are never sent to Edge: Edge gets no `Authorization` header, answers 401, and the call falls back to Aurora when Aurora is configured.
+A bearer token goes only to the origin that issued it. The SDK sends the OAuth bearer to Edge only when the provider's `base_url` has the same scheme, host and port as `edge_url`. An Aurora-issued token, and the org API key, are never sent to Edge: Edge gets no `Authorization` header, answers 401, and the call falls back to Aurora when Aurora is configured. Aurora's `X-Organization-ID` header is never sent to Edge either; Edge takes its tenant from its own enrollment config.
+
+With this setup and no `base_url`, the client's base URL is Edge itself, so the client is Edge-only: there is no Aurora fallback, an Edge refusal raises `EdgeRefusedError`, and an outage follows `fail_mode`. To keep an Aurora fallback, pass `base_url` with Aurora's URL. Aurora is never treated as being at Edge's origin.
 
 The SDK uses a `RuntimeTransport` abstraction (see `trustmodel.endpoints._runtime_transport`) so other Edge auth (SVID, mTLS, service tokens) can be added without changing the public `client.guardrails.decide()` signature.
 

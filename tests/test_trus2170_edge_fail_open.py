@@ -1525,3 +1525,133 @@ class TestSameOriginUnit:
         from trustmodel.utils.validation import same_origin
 
         assert same_origin(a, b) is False
+
+
+# ── 15. Argus review 3 (PR #66): Aurora's tenant header stays with Aurora ──
+
+SYNTHETIC_ORG = "org-synthetic-0001"
+
+
+def _org_header(request: Dict[str, Any]) -> Optional[str]:
+    return {k.lower(): v for k, v in request["headers"].items()}.get("x-organization-id")
+
+
+class TestEdgeNeverReceivesTheOrgHeader:
+    """``organization_id`` is a session default for Aurora's tenant scoping
+    (TRUS-1395). Before this fix requests merged it into the Edge call, so the
+    tenant ID went to whatever edge_url pointed at. Edge takes its tenant from
+    its own enrollment config."""
+
+    def test_org_header_is_not_sent_to_edge(self, edge):
+        edge.reply(200, _edge_body(verdict="deny"))
+        client = trustmodel.TrustModelClient(
+            edge_url=edge.url, organization_id=SYNTHETIC_ORG, fail_mode="closed"
+        )
+        assert _decide(client).source == "edge"
+        assert _org_header(edge.requests[0]) is None
+        assert SYNTHETIC_ORG not in repr(edge.requests[0]["headers"])
+
+    def test_org_header_is_not_sent_with_an_edge_issued_token(self, edge):
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
+            "/v1/decide", 200, _edge_body(verdict="allow")
+        )
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(edge.url),
+            edge_url=edge.url,
+            organization_id=SYNTHETIC_ORG,
+            fail_mode="closed",
+        )
+        _decide(client)
+        decide = [r for r in edge.requests if r["path"].endswith("/v1/decide")][0]
+        assert _org_header(decide) is None
+        assert _auth_header(decide) == "Bearer EDGE-MINTED-synthetic"
+
+    def test_org_header_still_reaches_aurora_on_fallback(self, edge, aurora):
+        edge.reply(503, {"detail": "synthetic"})
+        client = trustmodel.TrustModelClient(
+            api_key=SYNTHETIC_KEY,
+            edge_url=edge.url,
+            base_url=aurora.url,
+            organization_id=SYNTHETIC_ORG,
+            fail_mode="closed",
+            max_retries=0,
+        )
+        assert _decide(client).source == "aurora"
+        assert _org_header(edge.requests[0]) is None
+        assert _org_header(aurora.requests[0]) == SYNTHETIC_ORG
+
+    def test_org_header_is_not_removed_from_the_session(self, edge):
+        """Stripping is per Edge request; other endpoints still send it."""
+        client = trustmodel.TrustModelClient(
+            edge_url=edge.url, organization_id=SYNTHETIC_ORG, fail_mode="closed"
+        )
+        _decide(client)
+        assert client._session.headers["X-Organization-ID"] == SYNTHETIC_ORG
+
+
+# ── 16. Argus review 3 (PR #66): an Edge-issued token means Edge-only ──
+
+
+def _edge_issued_client(edge_url: str, fail_mode: str, **kwargs: Any):
+    """The README's Edge setup (TRUS-1270): the OAuth provider points at Edge
+    and no base_url is given, so the client's base URL is Edge itself."""
+    return trustmodel.TrustModelClient(
+        auth=_oauth(edge_url), edge_url=edge_url, fail_mode=fail_mode, max_retries=0, **kwargs
+    )
+
+
+class TestEdgeIssuedTokenHasNoAuroraFallback:
+    """Before this fix the client treated Edge's own origin as an Aurora, posted
+    the fallback to Edge's ``/api/v1/guardrails/check`` (404 on a real Edge) and
+    raised the internal ``TransportError`` instead of ``EdgeRefusedError``."""
+
+    @pytest.mark.parametrize("mode", ["open", "closed"])
+    @pytest.mark.parametrize("status", [401, 403, 404, 500])
+    def test_edge_refusal_raises_edge_refused(self, edge, mode, status):
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
+            "/v1/decide", status, {"detail": "synthetic"}
+        ).route("/guardrails/check", 404, {"detail": "Not Found"})
+        with pytest.raises(EdgeRefusedError) as info:
+            _decide(_edge_issued_client(edge.url, mode))
+        assert info.value.status_code == status
+        assert "no Aurora fallback is configured" in str(info.value)
+        assert not [r for r in edge.requests if r["path"].endswith("/guardrails/check")]
+
+    def test_edge_outage_open_fails_open(self, edge):
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).close_without_reply()
+        _assert_fail_open_allow(_decide(_edge_issued_client(edge.url, "open")))
+        assert not [r for r in edge.requests if r["path"].endswith("/guardrails/check")]
+
+    def test_edge_outage_closed_raises_unreachable(self, edge):
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).close_without_reply()
+        with pytest.raises(EdgeUnreachableError):
+            _decide(_edge_issued_client(edge.url, "closed"))
+
+    def test_agent_id_is_optional_as_for_any_edge_only_client(self, edge):
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
+            "/v1/decide", 200, _edge_body(verdict="allow")
+        )
+        assert _decide(_edge_issued_client(edge.url, "closed"), agent_id=None).source == "edge"
+
+    def test_a_separate_aurora_base_url_still_falls_back(self, edge, aurora):
+        """An explicit Aurora base_url at another origin is a real fallback.
+        (Which token Aurora then receives is TRUS-2550 Part D.)"""
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
+            "/v1/decide", 401, {"detail": "synthetic"}
+        )
+        aurora.route("/guardrails/check", 200, _aurora_body(decision="deny"))
+        client = _edge_issued_client(edge.url, "closed", base_url=aurora.url)
+        assert _decide(client).source == "aurora"
+
+    def test_api_key_with_base_url_at_edge_origin_has_no_fallback(self, edge):
+        edge.reply(403, {"detail": "synthetic"})
+        client = trustmodel.TrustModelClient(
+            api_key=SYNTHETIC_KEY,
+            edge_url=edge.url + "/sidecar",
+            base_url=edge.url,
+            fail_mode="open",
+            max_retries=0,
+        )
+        with pytest.raises(EdgeRefusedError):
+            _decide(client)
+        assert len(edge.requests) == 1

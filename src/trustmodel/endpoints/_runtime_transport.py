@@ -285,14 +285,18 @@ class EdgeTransport(RuntimeTransport):
         return "edge"
 
     def get_auth_headers(self) -> Dict[str, Optional[str]]:
+        # TRUS-2170: the shared session carries Aurora-only headers, and requests
+        # would merge them into this call, sending them to whatever edge_url
+        # points at. A None value removes a session header:
+        # * ``Authorization: Bearer <api_key>`` in API-key mode is the org's
+        #   Aurora credential. Edge authenticates with its own JWT (or nothing,
+        #   pre-TRUS-1270).
+        # * ``X-Organization-ID`` is Aurora's tenant scoping (TRUS-1395). Edge
+        #   takes its tenant from its own enrollment config and never reads it.
+        headers: Dict[str, Optional[str]] = {"Authorization": None, "X-Organization-ID": None}
         if self._auth_provider is not None:
-            return {"Authorization": self._auth_provider.authorization_header()}
-        # TRUS-2170: the shared session carries ``Authorization: Bearer <api_key>``
-        # in API-key mode, and requests would merge it into this call, sending
-        # the org's Aurora credential to whatever edge_url points at. Edge
-        # authenticates with its own JWT (or nothing, pre-TRUS-1270), so the
-        # header is removed here rather than inherited.
-        return {"Authorization": None}
+            headers["Authorization"] = self._auth_provider.authorization_header()
+        return headers
 
     def post(
         self,

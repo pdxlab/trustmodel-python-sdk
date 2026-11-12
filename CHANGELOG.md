@@ -63,6 +63,12 @@ caller receives for an Edge HTTP error.
   Edge accepts only its own JWT and answered these credentials with 401, so no
   decision changes.
 
+- **The organization ID is no longer sent to Edge** (TRUS-2170). With
+  `organization_id` (or `TRUSTMODEL_ORGANIZATION_ID`) set, the session's
+  `X-Organization-ID` header, Aurora's tenant scoping, was merged into every
+  Edge request. Edge takes its tenant from its own enrollment config and never
+  read it. Aurora requests and every other endpoint still send it.
+
 - **An Aurora 429 no longer fails open** (TRUS-2170). TRUS-2159 documented that
   a 429 always propagates, but once the retry adapter consumed it the status was
   lost and it was treated as unavailability. The status is now recovered.
@@ -108,6 +114,14 @@ caller receives for an Edge HTTP error.
 - **Aurora 2xx whose JSON isn't an object** (`null`, a number, a list) raises
   the internal transport error in both modes. 3.9.0 raised `TypeError`, or
   turned a list of pairs into a decision.
+- **Edge-issued OAuth with no `base_url`** (`auth=OAuthClientCredentials(base_url=<edge>)`,
+  the TRUS-1270 setup): the client's base URL was Edge itself, so after an Edge
+  failure `decide()` posted an "Aurora fallback" to Edge's
+  `/api/v1/guardrails/check`. A real Edge answers that with 404, and every Edge
+  refusal surfaced as the internal transport error. A client whose base URL has
+  the same origin as `edge_url` now has no Aurora fallback: an Edge refusal
+  raises `EdgeRefusedError`, an outage follows `fail_mode`, and `agent_id` is
+  optional. Pass `base_url=` with Aurora's URL to keep a real fallback.
 
 ### Known limitation
 - An Edge that answers 429/5xx and then drops the connection while the client's
