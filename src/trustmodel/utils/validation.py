@@ -147,3 +147,31 @@ def validate_edge_url(edge_url: object) -> None:
         or "#" in edge_url
     ):
         raise ValidationError(_EDGE_URL_MESSAGE)
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def same_origin(url_a: object, url_b: object) -> bool:
+    """True when both are http(s) URLs with the same scheme, host and port (TRUS-2170).
+
+    Used to decide whether an OAuth bearer may be sent to a URL: a token goes
+    only to the origin that issued it. Default ports are normalized
+    (``https://h`` equals ``https://h:443``); paths are ignored. Anything
+    unparseable is not the same origin.
+    """
+    if not isinstance(url_a, str) or not isinstance(url_b, str):
+        return False
+    try:
+        a, b = urlsplit(url_a), urlsplit(url_b)
+        port_a = a.port or _DEFAULT_PORTS.get(a.scheme.lower())
+        port_b = b.port or _DEFAULT_PORTS.get(b.scheme.lower())
+    except ValueError:
+        return False
+    if not a.hostname or not b.hostname or a.scheme.lower() not in _DEFAULT_PORTS:
+        return False
+    return (a.scheme.lower(), a.hostname.lower(), port_a) == (
+        b.scheme.lower(),
+        b.hostname.lower(),
+        port_b,
+    )

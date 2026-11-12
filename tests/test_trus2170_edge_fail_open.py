@@ -88,6 +88,7 @@ class Stub:
         self._mode = "reply"
         self._delay = 0.0
         self._location = ""
+        self._routes: Dict[str, Any] = {}
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -99,6 +100,15 @@ class Stub:
                 )
                 if stub._delay:
                     time.sleep(stub._delay)
+                for suffix, (status, payload) in stub._routes.items():
+                    if self.path.endswith(suffix):
+                        out = json.dumps(payload).encode()
+                        self.send_response(status)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(out)))
+                        self.end_headers()
+                        self.wfile.write(out)
+                        return
                 if stub._mode == "close":
                     self.close_connection = True
                     return
@@ -160,6 +170,11 @@ class Stub:
         self._status = status
         self._body = raw if raw is not None else json.dumps(body or {}).encode()
         self._content_type = ctype or "application/json"
+        return self
+
+    def route(self, path_suffix: str, status: int, body: Any) -> Stub:
+        """Answer requests whose path ends with ``path_suffix`` with this reply."""
+        self._routes[path_suffix] = (status, body)
         return self
 
     def redirect(self, status: int, location: str) -> Stub:
@@ -673,6 +688,8 @@ class TestUnbuildableRequestsRaiseValidationError:
 
     def test_invalid_auth_header_raises_and_never_falls_back(self, edge, aurora):
         class NewlineToken:
+            base_url = edge.url  # an Edge-issued token, so it is sent to Edge
+
             def authorization_header(self) -> str:
                 return "Bearer synthetic\r\nX-Injected: 1"
 
@@ -1202,8 +1219,12 @@ class TestUnknownRetriedStatus:
 
 
 class _Token:
-    def __init__(self, value: str) -> None:
+    """A minimal auth provider. ``base_url`` is where it would mint tokens;
+    the SDK sends its bearer to Edge only when that origin is Edge's."""
+
+    def __init__(self, value: str, base_url: Optional[str] = None) -> None:
         self.value = value
+        self.base_url = base_url
 
     def authorization_header(self) -> str:
         return self.value
@@ -1219,7 +1240,7 @@ class TestHeaderValuesAndTracebacks:
         client = trustmodel.TrustModelClient(
             api_key=None, edge_url=edge.url, base_url=aurora.url, fail_mode="open"
         )
-        client._auth = _Token(value)
+        client._auth = _Token(value, base_url=edge.url)
 
         with pytest.raises(ValidationError) as exc_info:
             _decide(client)
@@ -1373,7 +1394,7 @@ class TestEdgeNeverReceivesTheApiKey:
     def test_oauth_bearer_is_still_sent_to_edge(self, edge):
         edge.reply(200, _edge_body(verdict="allow"))
         client = trustmodel.TrustModelClient(api_key=None, edge_url=edge.url, fail_mode="closed")
-        client._auth = _Token("Bearer synthetic-edge-jwt")
+        client._auth = _Token("Bearer synthetic-edge-jwt", base_url=edge.url)
         _decide(client)
         sent = {k.lower(): val for k, val in edge.requests[0]["headers"].items()}
         assert sent["authorization"] == "Bearer synthetic-edge-jwt"
@@ -1382,3 +1403,125 @@ class TestEdgeNeverReceivesTheApiKey:
         edge.reply(200, _edge_body(verdict="allow"))
         _decide(_edge_only(edge.url, "closed"))
         assert "authorization" not in {k.lower() for k in edge.requests[0]["headers"]}
+
+
+# ── 14. Argus review 2 (PR #66): an OAuth bearer goes only to its issuer ──
+
+TOKEN_REPLY = {
+    "access_token": "AURORA-MINTED-synthetic",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+}
+EDGE_TOKEN_REPLY = {
+    "access_token": "EDGE-MINTED-synthetic",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+}
+
+
+def _oauth(base_url: str):
+    from trustmodel.oauth import OAuthClientCredentials, Scopes
+
+    return OAuthClientCredentials(
+        client_id="synthetic-id",
+        client_secret="synthetic-secret",
+        base_url=base_url,
+        scopes=[Scopes.GOVERN_ENFORCE],
+    )
+
+
+def _auth_header(request: Dict[str, Any]) -> Optional[str]:
+    return {k.lower(): v for k, v in request["headers"].items()}.get("authorization")
+
+
+class TestOAuthBearerGoesOnlyToItsIssuer:
+    def test_aurora_issued_token_is_not_sent_to_edge(self, edge, aurora):
+        aurora.route("/oauth/token", 200, TOKEN_REPLY)
+        edge.reply(200, _edge_body(verdict="deny"))
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(aurora.url), edge_url=edge.url, fail_mode="closed"
+        )
+        assert _decide(client).source == "edge"
+        assert _auth_header(edge.requests[0]) is None
+        assert "AURORA-MINTED" not in repr(edge.requests[0]["headers"])
+
+    def test_aurora_issued_token_still_reaches_aurora_on_fallback(self, edge, aurora):
+        """A real Edge answers 401 without its own JWT; Aurora then decides
+        with the Aurora-issued token."""
+        aurora.route("/oauth/token", 200, TOKEN_REPLY).route(
+            "/guardrails/check", 200, _aurora_body(decision="redact")
+        )
+        edge.reply(401, {"detail": "missing or malformed Authorization header"})
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(aurora.url), edge_url=edge.url, fail_mode="closed"
+        )
+        decision = _decide(client)
+        assert decision.source == "aurora"
+        assert decision.verdict == "redact"
+        assert _auth_header(edge.requests[0]) is None
+        check = [r for r in aurora.requests if r["path"].endswith("/guardrails/check")][0]
+        assert _auth_header(check) == "Bearer AURORA-MINTED-synthetic"
+
+    def test_edge_issued_token_is_sent_to_edge(self, edge):
+        """TRUS-1270: the token minted by Edge's own /mcp/oauth/token."""
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
+            "/v1/decide", 200, _edge_body(verdict="allow")
+        )
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(edge.url), edge_url=edge.url, fail_mode="closed"
+        )
+        assert _decide(client).source == "edge"
+        decide = [r for r in edge.requests if r["path"].endswith("/v1/decide")][0]
+        assert _auth_header(decide) == "Bearer EDGE-MINTED-synthetic"
+
+    def test_edge_issued_token_with_a_path_prefix_is_sent(self, edge):
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
+            "/v1/decide", 200, _edge_body(verdict="allow")
+        )
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(edge.url), edge_url=edge.url + "/sidecar", fail_mode="closed"
+        )
+        _decide(client)
+        decide = [r for r in edge.requests if r["path"].endswith("/v1/decide")][0]
+        assert _auth_header(decide) == "Bearer EDGE-MINTED-synthetic"
+
+    def test_provider_without_base_url_is_not_sent_to_edge(self, edge):
+        edge.reply(200, _edge_body(verdict="allow"))
+        client = _edge_only(edge.url, "closed")
+        client._auth = _Token("Bearer synthetic-unknown-issuer")
+        _decide(client)
+        assert _auth_header(edge.requests[0]) is None
+
+
+class TestSameOriginUnit:
+    @pytest.mark.parametrize(
+        "a,b",
+        [
+            ("http://edge:8080", "http://edge:8080/prefix"),
+            ("https://Edge.Example", "https://edge.example:443"),
+            ("http://edge", "http://edge:80/"),
+            ("HTTP://edge:8080", "http://edge:8080"),
+        ],
+    )
+    def test_same(self, a, b):
+        from trustmodel.utils.validation import same_origin
+
+        assert same_origin(a, b) is True
+
+    @pytest.mark.parametrize(
+        "a,b",
+        [
+            ("https://api.trustmodel.ai", "http://edge:8080"),
+            ("http://edge:8080", "http://edge:8081"),
+            ("http://edge:8080", "https://edge:8080"),
+            ("http://edge", "http://edge.evil"),
+            (None, "http://edge:8080"),
+            ("ftp://edge", "ftp://edge"),
+            ("http://edge:99999", "http://edge:99999"),
+            ("edge:8080", "edge:8080"),
+        ],
+    )
+    def test_not_same(self, a, b):
+        from trustmodel.utils.validation import same_origin
+
+        assert same_origin(a, b) is False

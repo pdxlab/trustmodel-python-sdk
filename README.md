@@ -1782,7 +1782,21 @@ When `edge_url` is not configured and Aurora is the only path, a missing `agent_
 
 ### Edge authentication
 
-Edge currently accepts unauthenticated requests in-cluster. The SDK uses a `RuntimeTransport` abstraction (see `trustmodel.endpoints._runtime_transport`) so future Edge auth — SVID, JWT, mTLS, service tokens — can be added without changing the public `client.guardrails.decide()` signature.
+Edge's `/v1/decide` accepts only a bearer JWT that the same Edge issued, from its token endpoint (`/v1/oauth/token`, also served at `/mcp/oauth/token`). Point the OAuth provider at Edge:
+
+```python
+from trustmodel import TrustModelClient
+from trustmodel.oauth import OAuthClientCredentials, Scopes
+
+edge_url = "http://trustmodel-edge:8080"
+auth = OAuthClientCredentials(client_id="...", client_secret="...",
+                              base_url=edge_url, scopes=[Scopes.GOVERN_ENFORCE])
+client = TrustModelClient(auth=auth, edge_url=edge_url)
+```
+
+A bearer token goes only to the origin that issued it. The SDK sends the OAuth bearer to Edge only when the provider's `base_url` has the same scheme, host and port as `edge_url`. An Aurora-issued token, and the org API key, are never sent to Edge: Edge gets no `Authorization` header, answers 401, and the call falls back to Aurora when Aurora is configured.
+
+The SDK uses a `RuntimeTransport` abstraction (see `trustmodel.endpoints._runtime_transport`) so other Edge auth (SVID, mTLS, service tokens) can be added without changing the public `client.guardrails.decide()` signature.
 
 ## AgentCert
 

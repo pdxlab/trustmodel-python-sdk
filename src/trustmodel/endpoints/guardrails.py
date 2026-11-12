@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from ..exceptions import EdgeRefusedError, EdgeUnreachableError, ValidationError
 from ..models.guardrails import Decision
-from ..utils.validation import validate_edge_url, validate_slug
+from ..utils.validation import same_origin, validate_edge_url, validate_slug
 from ._runtime_transport import (
     AuroraTransport,
     EdgeTransport,
@@ -153,11 +153,17 @@ class GuardrailsEndpoint:
         # call (microseconds), so a runtime change to client.edge_url is
         # covered too.
         validate_edge_url(edge_url)
-        return EdgeTransport(
-            edge_url,
-            session=self._client._session,
-            auth_provider=getattr(self._client, "_auth", None),
-        )
+        # TRUS-2170: a bearer token goes only to the origin that issued it. The
+        # client has one OAuth provider; when its token endpoint is Edge
+        # (``auth=OAuthClientCredentials(base_url=<edge>)``, TRUS-1270) the token
+        # is Edge's and is sent. When it is Aurora, sending it would hand the
+        # SaaS credential to whatever edge_url names, so Edge gets no bearer
+        # (a real Edge accepts only its own JWT) and the call falls back to
+        # Aurora with the right token.
+        auth = getattr(self._client, "_auth", None)
+        if auth is not None and not same_origin(getattr(auth, "base_url", None), edge_url):
+            auth = None
+        return EdgeTransport(edge_url, session=self._client._session, auth_provider=auth)
 
     def _aurora_transport(self) -> Optional[RuntimeTransport]:
         """Lazy aurora transport. None when no api_key AND no OAuth auth
