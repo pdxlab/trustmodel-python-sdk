@@ -63,6 +63,13 @@ caller receives for an Edge HTTP error.
   Edge accepts only its own JWT and answered these credentials with 401, so no
   decision changes.
 
+- **An Edge-issued OAuth token is no longer sent to Aurora** (TRUS-2170). With
+  `auth=OAuthClientCredentials(base_url=<edge>)` and an explicit
+  `base_url=<Aurora>`, the Aurora fallback in `decide()` sent the Edge-minted
+  bearer to Aurora. The fallback now sends the OAuth bearer only when the
+  provider's `base_url` has the same origin as the client's `base_url`. Aurora
+  answered an Edge token with 401 anyway, so no decision changes.
+
 - **The organization ID is no longer sent to Edge** (TRUS-2170). With
   `organization_id` (or `TRUSTMODEL_ORGANIZATION_ID`) set, the session's
   `X-Organization-ID` header, Aurora's tenant scoping, was merged into every
@@ -122,6 +129,17 @@ caller receives for an Edge HTTP error.
   the same origin as `edge_url` now has no Aurora fallback: an Edge refusal
   raises `EdgeRefusedError`, an outage follows `fail_mode`, and `agent_id` is
   optional. Pass `base_url=` with Aurora's URL to keep a real fallback.
+- **An OAuth token-fetch failure in `decide()`** used to raise `TrustModelError`
+  or `AuthenticationError` before the decision request, skipping the Aurora
+  fallback and `fail_mode`. It is now classified like the decision request:
+  - The token endpoint did not answer: an outage (refused, reset, timeout,
+    `EAI_AGAIN`) falls back to Aurora, then follows `fail_mode`. NXDOMAIN, a
+    TLS failure or an unknown error never allows.
+  - Edge's token endpoint answered (4xx, 5xx, or a 2xx that is not a token):
+    Edge refused. It falls back to Aurora, or raises `EdgeRefusedError`
+    ("token request refused", `status_code=None`).
+  - Aurora's token endpoint answered: the error propagates unchanged, so a
+    rejected Aurora credential still raises `AuthenticationError`.
 
 ### Known limitation
 - An Edge that answers 429/5xx and then drops the connection while the client's

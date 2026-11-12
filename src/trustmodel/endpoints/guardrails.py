@@ -186,10 +186,18 @@ class GuardrailsEndpoint:
         edge_url = getattr(self._client, "edge_url", None)
         if edge_url and same_origin(self._client._base_url, edge_url):
             return None
+        # TRUS-2170: the mirror of _edge_transport()'s rule. With
+        # ``auth=OAuthClientCredentials(base_url=<edge>)`` and an explicit
+        # ``base_url=<Aurora>``, the token is Edge's; sending it to Aurora would
+        # hand an Edge credential to another origin. Aurora then gets no bearer
+        # and answers 401, as it did to the Edge token.
+        auth = getattr(self._client, "_auth", None)
+        if auth is not None and not same_origin(
+            getattr(auth, "base_url", None), self._client._base_url
+        ):
+            auth = None
         return AuroraTransport(
-            self._client._base_url,
-            session=self._client._session,
-            auth_provider=getattr(self._client, "_auth", None),
+            self._client._base_url, session=self._client._session, auth_provider=auth
         )
 
     def decide(
@@ -392,7 +400,9 @@ class GuardrailsEndpoint:
             # status_code is None for a malformed 2xx: the status was fine, the
             # body was not. ``last_error.status_code`` keeps the raw status.
             refused_status = None if last_edge_error.malformed else last_edge_error.status_code
-            if last_edge_error.malformed:
+            if last_edge_error.token_request:
+                what = "token request refused"
+            elif last_edge_error.malformed:
                 what = "malformed reply"
             elif refused_status is not None:
                 what = f"HTTP {refused_status}"

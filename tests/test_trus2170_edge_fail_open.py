@@ -1635,7 +1635,7 @@ class TestEdgeIssuedTokenHasNoAuroraFallback:
 
     def test_a_separate_aurora_base_url_still_falls_back(self, edge, aurora):
         """An explicit Aurora base_url at another origin is a real fallback.
-        (Which token Aurora then receives is TRUS-2550 Part D.)"""
+        Aurora gets no bearer: the token is Edge's (section 17)."""
         edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
             "/v1/decide", 401, {"detail": "synthetic"}
         )
@@ -1655,3 +1655,174 @@ class TestEdgeIssuedTokenHasNoAuroraFallback:
         with pytest.raises(EdgeRefusedError):
             _decide(client)
         assert len(edge.requests) == 1
+
+
+# ── 17. Argus review 4 (PR #66): an Edge-issued token never goes to Aurora ──
+
+
+class TestEdgeIssuedTokenNeverGoesToAurora:
+    """The mirror of section 14. With ``auth=<Edge>`` and ``base_url=<Aurora>``
+    the fallback sent the Edge-minted bearer to Aurora."""
+
+    def test_edge_issued_token_is_not_sent_to_aurora(self, edge, aurora):
+        edge.route("/oauth/token", 200, EDGE_TOKEN_REPLY).route(
+            "/v1/decide", 401, {"detail": "synthetic"}
+        )
+        aurora.route("/guardrails/check", 200, _aurora_body(decision="deny"))
+        client = _edge_issued_client(edge.url, "closed", base_url=aurora.url)
+        assert _decide(client).source == "aurora"
+        check = [r for r in aurora.requests if r["path"].endswith("/guardrails/check")][0]
+        assert _auth_header(check) is None
+        assert "EDGE-MINTED" not in repr(check["headers"])
+
+    def test_aurora_issued_token_still_reaches_an_explicit_aurora_base_url(self, edge, aurora):
+        aurora.route("/oauth/token", 200, TOKEN_REPLY).route(
+            "/guardrails/check", 200, _aurora_body(decision="redact")
+        )
+        edge.reply(401, {"detail": "synthetic"})
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(aurora.url),
+            base_url=aurora.url + "/",
+            edge_url=edge.url,
+            fail_mode="closed",
+            max_retries=0,
+        )
+        assert _decide(client).source == "aurora"
+        check = [r for r in aurora.requests if r["path"].endswith("/guardrails/check")][0]
+        assert _auth_header(check) == "Bearer AURORA-MINTED-synthetic"
+
+    def test_aurora_only_oauth_still_sends_its_token(self, aurora):
+        aurora.route("/oauth/token", 200, TOKEN_REPLY).route(
+            "/guardrails/check", 200, _aurora_body(decision="allow")
+        )
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(aurora.url), edge_url="", fail_mode="closed", max_retries=0
+        )
+        assert _decide(client).source == "aurora"
+        check = [r for r in aurora.requests if r["path"].endswith("/guardrails/check")][0]
+        assert _auth_header(check) == "Bearer AURORA-MINTED-synthetic"
+
+
+# ── 18. Argus review 4 (PR #66): an OAuth token-fetch failure is classified ──
+
+
+def _token_fault(exc: BaseException):
+    """Fail only connections to the synthetic token host, as the OS would."""
+    real = __import__("urllib3.util.connection", fromlist=["x"]).create_connection
+
+    def selective(address, *args, **kwargs):
+        if address[0] == "token.synthetic.test":
+            raise exc
+        return real(address, *args, **kwargs)
+
+    return patch("urllib3.util.connection.create_connection", side_effect=selective)
+
+
+class TestOAuthTokenFetchFailureIsClassified:
+    """The provider fetches its token before the decision request. A failure
+    there raised ``TrustModelError`` straight out of ``decide()``, past the
+    fallback and ``fail_mode``."""
+
+    def test_edge_token_endpoint_down_open_fails_open(self, closed_port):
+        url = f"http://127.0.0.1:{closed_port}"
+        _assert_fail_open_allow(_decide(_edge_issued_client(url, "open")))
+
+    def test_edge_token_endpoint_down_closed_raises_unreachable(self, closed_port):
+        url = f"http://127.0.0.1:{closed_port}"
+        with pytest.raises(EdgeUnreachableError) as info:
+            _decide(_edge_issued_client(url, "closed"))
+        assert "token request failed" in str(info.value)
+
+    def test_edge_token_endpoint_down_falls_back_to_aurora(self, closed_port, aurora):
+        aurora.route("/guardrails/check", 200, _aurora_body(decision="deny"))
+        url = f"http://127.0.0.1:{closed_port}"
+        client = _edge_issued_client(url, "closed", base_url=aurora.url)
+        decision = _decide(client)
+        assert (decision.source, decision.verdict) == ("aurora", "deny")
+
+    @pytest.mark.parametrize("mode", ["open", "closed"])
+    @pytest.mark.parametrize(
+        "status,body",
+        [
+            (401, {"error": "invalid_client"}),
+            (400, {"error": "invalid_scope"}),
+            (500, {"error": "server_error"}),
+            (200, {"not": "a token"}),
+        ],
+        ids=["401", "400", "500", "2xx-not-a-token"],
+    )
+    def test_edge_token_endpoint_answered_is_refused(self, edge, mode, status, body):
+        edge.route("/oauth/token", status, body)
+        with pytest.raises(EdgeRefusedError) as info:
+            _decide(_edge_issued_client(edge.url, mode))
+        assert "token request refused" in str(info.value)
+        assert info.value.status_code is None
+        assert not [r for r in edge.requests if r["path"].endswith("/v1/decide")]
+
+    def test_edge_token_host_nxdomain_open_never_allows(self):
+        url = "http://token.synthetic.test:8080"
+        with _token_fault(socket.gaierror(socket.EAI_NONAME, "not known")):
+            with pytest.raises(EdgeUnreachableError):
+                _decide(_edge_issued_client(url, "open"))
+
+    def test_edge_token_host_tls_failure_open_never_allows(self):
+        url = "http://token.synthetic.test:8080"
+        fault = ssl.SSLCertVerificationError(1, "certificate verify failed")
+        with _token_fault(fault):
+            with pytest.raises(EdgeUnreachableError):
+                _decide(_edge_issued_client(url, "open"))
+
+    def test_aurora_token_host_nxdomain_open_never_allows(self):
+        client = trustmodel.TrustModelClient(
+            auth=_oauth("http://token.synthetic.test:8080"),
+            edge_url="",
+            fail_mode="open",
+            max_retries=0,
+        )
+        with _token_fault(socket.gaierror(socket.EAI_NONAME, "not known")):
+            with pytest.raises(EdgeUnreachableError):
+                _decide(client)
+
+    def test_edge_token_host_eai_again_open_fails_open(self):
+        url = "http://token.synthetic.test:8080"
+        with _token_fault(socket.gaierror(socket.EAI_AGAIN, "temporary failure")):
+            _assert_fail_open_allow(_decide(_edge_issued_client(url, "open")))
+
+    def test_aurora_token_endpoint_down_open_fails_open(self, closed_port):
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(f"http://127.0.0.1:{closed_port}"),
+            edge_url="",
+            fail_mode="open",
+            max_retries=0,
+        )
+        decision = _decide(client)
+        assert (decision.verdict, decision.rule_id) == ("allow", "fail_open")
+
+    def test_aurora_token_endpoint_down_closed_raises_unreachable(self, closed_port):
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(f"http://127.0.0.1:{closed_port}"),
+            edge_url="",
+            fail_mode="closed",
+            max_retries=0,
+        )
+        with pytest.raises(EdgeUnreachableError):
+            _decide(client)
+
+    @pytest.mark.parametrize("mode", ["open", "closed"])
+    def test_aurora_token_rejected_still_raises_authentication_error(self, aurora, mode):
+        """A bad Aurora credential must never become an allow; the public
+        AuthenticationError is unchanged."""
+        aurora.route("/oauth/token", 401, {"error": "invalid_client"})
+        client = trustmodel.TrustModelClient(
+            auth=_oauth(aurora.url), edge_url="", fail_mode=mode, max_retries=0
+        )
+        with pytest.raises(trustmodel.AuthenticationError):
+            _decide(client)
+        assert not [r for r in aurora.requests if r["path"].endswith("/guardrails/check")]
+
+    def test_token_request_flag_only_on_token_failures(self, edge):
+        edge.reply(401, {"detail": "synthetic"})
+        with pytest.raises(EdgeRefusedError) as info:
+            _decide(_edge_only(edge.url, "closed"))
+        assert "token request" not in str(info.value)
+        assert info.value.last_error.token_request is False

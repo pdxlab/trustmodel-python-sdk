@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Type
 import requests
 import urllib3.exceptions as _urllib3_exc
 
-from ..exceptions import ValidationError
+from ..exceptions import TrustModelError, ValidationError
 
 # TRUS-2170. How much of a server reply ``TransportError.response_text`` keeps.
 # Never part of the message: an error body is server free text that can echo
@@ -135,6 +135,8 @@ class TransportError(Exception):
             object is an answer and propagates.
         response_text: Up to 200 bytes of the server's reply, decoded. Kept
             off the message on purpose (TRUS-2170): it is server free text.
+        token_request: True when the failure came from the OAuth provider's
+            token request, not the decision request (TRUS-2170).
         cause: The underlying exception, if any.
 
     The message holds only fixed text, the HTTP status, and exception class
@@ -152,8 +154,10 @@ class TransportError(Exception):
         malformed: bool = False,
         unparseable: bool = False,
         response_text: Optional[str] = None,
+        token_request: bool = False,
     ) -> None:
         self.status_code = status_code
+        self.token_request = token_request
         self.cause = cause
         self.answered = (status_code is not None) if answered is None else answered
         self.outage = outage and not self.answered
@@ -295,7 +299,7 @@ class EdgeTransport(RuntimeTransport):
         #   takes its tenant from its own enrollment config and never reads it.
         headers: Dict[str, Optional[str]] = {"Authorization": None, "X-Organization-ID": None}
         if self._auth_provider is not None:
-            headers["Authorization"] = self._auth_provider.authorization_header()
+            headers["Authorization"] = _bearer(self.name, self._auth_provider, edge=True)
         return headers
 
     def post(
@@ -357,7 +361,7 @@ class AuroraTransport(RuntimeTransport):
         # TrustModelClient.__init__) carries the bearer; returning {}
         # lets it flow through requests' header merge.
         if self._auth_provider is not None:
-            return {"Authorization": self._auth_provider.authorization_header()}
+            return {"Authorization": _bearer(self.name, self._auth_provider, edge=False)}
         return {}
 
     def post(
@@ -376,6 +380,46 @@ class AuroraTransport(RuntimeTransport):
             timeout,
             follow_redirects=True,
         )
+
+
+def _bearer(transport: str, provider: Any, *, edge: bool) -> str:
+    """The provider's ``Authorization`` value, with a token-fetch failure classified.
+
+    TRUS-2170. The OAuth provider fetches its token over the network on first
+    use and near expiry. Before this, a failure there raised straight out of
+    ``decide()``, past the Aurora fallback and ``fail_mode``.
+
+    * **The token endpoint did not answer.** The provider chains the
+      ``requests`` exception; it is classified like any other request failure.
+      An outage reaches the fallback and ``fail_mode``; NXDOMAIN and TLS
+      failures do not.
+    * **The token endpoint answered:** a rejected client, a 5xx, or a 2xx body
+      that is not a token.
+      - Edge: Edge answered, so this is a refusal, like a 401 from
+        ``/v1/decide``.
+      - Aurora: the provider's error propagates unchanged, as before. A bad
+        credential must never become an allow, and ``AuthenticationError``
+        is public.
+    """
+    try:
+        return str(provider.authorization_header())
+    except (TrustModelError, ValueError) as exc:  # pydantic's ValidationError is a ValueError
+        cause = exc.__cause__
+        if isinstance(cause, requests.exceptions.RequestException):
+            raise TransportError(
+                f"{transport} token request failed ({_failure_summary(cause)})",
+                cause=exc,
+                outage=_is_network_outage(cause),
+                token_request=True,
+            ) from exc
+        if not edge:
+            raise
+        raise TransportError(
+            f"{transport} token request was refused ({type(exc).__name__})",
+            answered=True,
+            cause=exc,
+            token_request=True,
+        ) from exc
 
 
 def _post_json(
