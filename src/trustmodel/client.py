@@ -95,11 +95,17 @@ class TrustModelClient:
             falls back to Aurora on transport failure. Reads
             ``TRUSTMODEL_EDGE_URL`` from the environment when this arg is
             not provided. Pass an empty string to explicitly disable Edge.
-        fail_mode: Behavior when Edge is unreachable AND no Aurora
-            fallback is available. ``"closed"`` (default) raises
+            Must be an absolute http(s) URL with no credentials, query or
+            fragment; ``guardrails.decide()`` raises ``ValidationError``
+            otherwise (TRUS-2170).
+        fail_mode: Behavior when no transport could be reached.
+            ``"closed"`` (default) raises
             :class:`~trustmodel.exceptions.EdgeUnreachableError`.
             ``"open"`` returns a synthetic
-            ``Decision(verdict="allow", rule_id="fail_open", ...)``.
+            ``Decision(verdict="allow", rule_id="fail_open", ...)``, but
+            only for a genuine network outage. An Edge that answered with
+            an HTTP error or a malformed reply raises
+            :class:`~trustmodel.exceptions.EdgeRefusedError` in both modes.
             Policy enforcement should fail safe by default — flip to
             ``"open"`` only when availability outranks correctness.
 
@@ -172,6 +178,11 @@ class TrustModelClient:
         # env-injected value without unsetting it globally.
         if edge_url is None:
             edge_url = os.environ.get(EDGE_URL_ENV_VAR, "")
+        # TRUS-2170: surrounding whitespace (a trailing newline from a mounted
+        # secret, say) is trimmed, so a whitespace-only value disables Edge as an
+        # empty string does, instead of producing an Edge URL that fails every
+        # call. Any other unusable value is reported by guardrails.decide().
+        edge_url = edge_url.strip()
         self.edge_url: Optional[str] = edge_url.rstrip("/") if edge_url else None
 
         if fail_mode not in VALID_FAIL_MODES:

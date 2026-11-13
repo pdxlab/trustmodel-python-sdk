@@ -12,6 +12,7 @@ client-level regression set.
 
 from __future__ import annotations
 
+import errno
 import json
 from unittest.mock import Mock, patch
 
@@ -24,6 +25,16 @@ from trustmodel.endpoints._runtime_transport import TransportError
 from trustmodel.exceptions import ValidationError
 
 # ── helpers ────────────────────────────────────────────────────────────
+
+
+def _refused():
+    """A ConnectionError carrying positive outage evidence, as requests raises it
+    for a refused connection. TRUS-2170: a bare ``ConnectionError("down")`` with
+    no cause is no longer evidence of an outage, so fail_mode="open" does not
+    apply to it."""
+    return requests.exceptions.ConnectionError(
+        ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+    )
 
 
 def _edge_response(**overrides):
@@ -139,8 +150,13 @@ class TestEdgeSuccess:
         ) as mock_post:
             client.guardrails.decide(tool="email.send", args={"to": "x@y.z"})
 
+        # TRUS-2170: the per-request headers must *remove* the session's default
+        # Authorization (the org API key), not merely omit it: requests merges
+        # session headers into the call. The real-session check is
+        # test_trus2170_edge_fail_open.py::TestEdgeNeverReceivesTheApiKey.
         sent_headers = mock_post.call_args[1]["headers"]
-        assert "Authorization" not in sent_headers
+        assert "Authorization" in sent_headers
+        assert sent_headers["Authorization"] is None
 
 
 # ── Edge failover ─────────────────────────────────────────────────────
@@ -266,7 +282,7 @@ class TestFailMode:
         with patch.object(
             client._session,
             "post",
-            side_effect=requests.exceptions.ConnectionError("down"),
+            side_effect=_refused(),
         ):
             decision = client.guardrails.decide(tool="email.send")
 
@@ -830,11 +846,18 @@ class TestTransportErrorClassification:
 
     @pytest.mark.parametrize(
         "status_code",
-        [None, 500, 502, 503, 504, 599],
-        ids=["no-status", "500", "502", "503", "504", "599"],
+        [500, 502, 503, 504, 599],
+        ids=["500", "502", "503", "504", "599"],
     )
     def test_availability_failures(self, status_code):
         assert TransportError("boom", status_code=status_code).is_availability_failure
+
+    def test_no_answer_with_outage_evidence_is_availability(self):
+        assert TransportError("boom", outage=True).is_availability_failure
+
+    def test_no_answer_without_outage_evidence_is_not_availability(self):
+        """TRUS-2170: NXDOMAIN, a TLS failure or an unrecognized error."""
+        assert not TransportError("boom").is_availability_failure
 
     @pytest.mark.parametrize(
         "status_code",
@@ -866,7 +889,7 @@ class TestFailModeAuroraPath:
         with patch.object(
             client._session,
             "post",
-            side_effect=requests.exceptions.ConnectionError("no route to host"),
+            side_effect=_refused(),
         ):
             decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
 
@@ -937,7 +960,7 @@ class TestFailModeAuroraPath:
         with patch.object(
             client._session,
             "post",
-            side_effect=requests.exceptions.ConnectionError("everything is down"),
+            side_effect=_refused(),
         ) as mock_post:
             decision = client.guardrails.decide(tool="email.send", agent_id="a-1")
 
@@ -946,7 +969,11 @@ class TestFailModeAuroraPath:
         assert decision.stale is True
         assert decision.source == "aurora"
         assert "Edge and Aurora unreachable" in decision.reason
-        assert "everything is down" in decision.reason
+        # TRUS-2170: the reason names the failure by exception class and error
+        # code only; exception messages (which repeat URLs) stay out of it.
+        assert "ConnectionRefusedError" in decision.reason
+        assert "ECONNREFUSED" in decision.reason
+        assert "Connection refused" not in decision.reason
 
     # ── caller errors are NOT absorbed, even under fail_open ─────────
 

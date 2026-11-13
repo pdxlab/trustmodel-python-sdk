@@ -210,6 +210,44 @@ class TestOAuthClientCredentials:
         with pytest.raises(TrustModelError):
             auth.get_token()
 
+    # TRUS-2170: valid JSON that is not an object raised a raw TypeError or
+    # AttributeError, outside the SDK's exception types.
+    @staticmethod
+    def _raw_json_resp(status_code, value):
+        resp = Mock()
+        resp.status_code = status_code
+        resp.json.return_value = value
+        resp.text = ""
+        return resp
+
+    @pytest.mark.parametrize(
+        "value", [["SYNTHETIC-SECRET"], "SYNTHETIC-SECRET", None, 7, True], ids=repr
+    )
+    @patch("trustmodel.oauth.auth.requests.post")
+    def test_2xx_non_object_raises_trustmodel_error(self, mock_post, value):
+        mock_post.return_value = self._raw_json_resp(200, value)
+        auth = OAuthClientCredentials(client_id="c", client_secret="s", base_url=BASE_URL)
+        with pytest.raises(TrustModelError, match="not an object") as info:
+            auth.get_token()
+        assert not isinstance(info.value, AuthenticationError)
+        assert "SYNTHETIC-SECRET" not in str(info.value)
+
+    @pytest.mark.parametrize("value", [["invalid_client"], "invalid_client", None, 7], ids=repr)
+    @patch("trustmodel.oauth.auth.requests.post")
+    def test_4xx_non_object_raises_authentication_error(self, mock_post, value):
+        mock_post.return_value = self._raw_json_resp(401, value)
+        auth = OAuthClientCredentials(client_id="c", client_secret="s", base_url=BASE_URL)
+        with pytest.raises(AuthenticationError, match="HTTP 401"):
+            auth.get_token()
+
+    @patch("trustmodel.oauth.auth.requests.post")
+    def test_5xx_non_object_raises_trustmodel_error(self, mock_post):
+        mock_post.return_value = self._raw_json_resp(503, ["server_error"])
+        auth = OAuthClientCredentials(client_id="c", client_secret="s", base_url=BASE_URL)
+        with pytest.raises(TrustModelError, match="HTTP 503") as info:
+            auth.get_token()
+        assert not isinstance(info.value, AuthenticationError)
+
 
 # --------------------------------------------------------------------------- #
 # PKCE helpers

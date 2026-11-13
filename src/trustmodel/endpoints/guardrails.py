@@ -10,9 +10,14 @@ The canonical customer integration path:
     )
 
 Routes to Edge first (``POST {edge_url}/v1/decide``) and falls back to
-Aurora (``POST {base_url}/api/v1/guardrails/check``) on transport
+Aurora (``POST {base_url}/api/v1/guardrails/check``) on any Edge
 failure. The customer never sees the routing — :class:`Decision` is the
 same shape from either source.
+
+TRUS-2170: with no Aurora decision, an Edge that *answered* (an HTTP error,
+or a 2xx without a usable decision) raises ``EdgeRefusedError`` in both fail
+modes. ``fail_mode="open"`` applies only with positive evidence of a network
+outage; any other failure to reach Edge raises ``EdgeUnreachableError``.
 
 See :mod:`trustmodel.endpoints._runtime_transport` for the auth
 abstraction.
@@ -21,12 +26,13 @@ abstraction.
 from __future__ import annotations
 
 import logging
+import math
 import warnings
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
-from ..exceptions import EdgeUnreachableError, ValidationError
+from ..exceptions import EdgeRefusedError, EdgeUnreachableError, ValidationError
 from ..models.guardrails import Decision
-from ..utils.validation import validate_slug
+from ..utils.validation import same_origin, validate_edge_url, validate_slug
 from ._runtime_transport import (
     AuroraTransport,
     EdgeTransport,
@@ -140,11 +146,24 @@ class GuardrailsEndpoint:
         edge_url = self._client.edge_url
         if not edge_url:
             return None
-        return EdgeTransport(
-            edge_url,
-            session=self._client._session,
-            auth_provider=getattr(self._client, "_auth", None),
-        )
+        # TRUS-2170: an unusable URL is never skipped, never falls back to
+        # Aurora and never reaches fail_mode. Skipping it would route an
+        # Edge-only install to "no Edge", and an Edge install to Aurora,
+        # without anyone noticing the configuration is broken. Checked per
+        # call (microseconds), so a runtime change to client.edge_url is
+        # covered too.
+        validate_edge_url(edge_url)
+        # TRUS-2170: a bearer token goes only to the origin that issued it. The
+        # client has one OAuth provider; when its token endpoint is Edge
+        # (``auth=OAuthClientCredentials(base_url=<edge>)``, TRUS-1270) the token
+        # is Edge's and is sent. When it is Aurora, sending it would hand the
+        # SaaS credential to whatever edge_url names, so Edge gets no bearer
+        # (a real Edge accepts only its own JWT) and the call falls back to
+        # Aurora with the right token.
+        auth = getattr(self._client, "_auth", None)
+        if auth is not None and not same_origin(getattr(auth, "base_url", None), edge_url):
+            auth = None
+        return EdgeTransport(edge_url, session=self._client._session, auth_provider=auth)
 
     def _aurora_transport(self) -> Optional[RuntimeTransport]:
         """Lazy aurora transport. None when no api_key AND no OAuth auth
@@ -159,10 +178,26 @@ class GuardrailsEndpoint:
         """
         if not (self._client._api_key or getattr(self._client, "_auth", None)):
             return None
+        # TRUS-2170: with ``auth=OAuthClientCredentials(base_url=<edge>)`` and no
+        # explicit base_url, the client's base URL is Edge itself (TRUS-1270, the
+        # README's Edge setup). A "fallback" there posts to Edge's 404 Aurora
+        # path, and that internal error replaced EdgeRefusedError and fail_mode.
+        # Aurora at Edge's origin is not an Aurora: the client is Edge-only.
+        edge_url = getattr(self._client, "edge_url", None)
+        if edge_url and same_origin(self._client._base_url, edge_url):
+            return None
+        # TRUS-2170: the mirror of _edge_transport()'s rule. With
+        # ``auth=OAuthClientCredentials(base_url=<edge>)`` and an explicit
+        # ``base_url=<Aurora>``, the token is Edge's; sending it to Aurora would
+        # hand an Edge credential to another origin. Aurora then gets no bearer
+        # and answers 401, as it did to the Edge token.
+        auth = getattr(self._client, "_auth", None)
+        if auth is not None and not same_origin(
+            getattr(auth, "base_url", None), self._client._base_url
+        ):
+            auth = None
         return AuroraTransport(
-            self._client._base_url,
-            session=self._client._session,
-            auth_provider=getattr(self._client, "_auth", None),
+            self._client._base_url, session=self._client._session, auth_provider=auth
         )
 
     def decide(
@@ -178,9 +213,9 @@ class GuardrailsEndpoint:
         """Decide whether to allow / deny / redact a tool call.
 
         Tries the Edge sidecar first when ``edge_url`` is configured on
-        the client. Falls back to Aurora ``/v1/guardrails/check`` on
-        transport failure (connect error, timeout, 5xx) when an API key
-        is available.
+        the client. Falls back to Aurora ``/v1/guardrails/check`` on any
+        Edge failure (an outage, an HTTP error, a malformed reply) when an
+        API key or OAuth auth is available.
 
         Args:
             tool: Logical name of the action being requested
@@ -210,22 +245,37 @@ class GuardrailsEndpoint:
 
         Raises:
             ValidationError: tool is empty / agent_id missing when
-                Aurora is the only path.
+                Aurora is the only path; ``edge_url`` is not an absolute
+                http(s) URL without credentials, query or fragment; args
+                are not JSON-serializable (including NaN or Infinity); a
+                header value is invalid; or the Aurora URL is unusable.
+                Nothing is sent; never falls back, never fails open
+                (TRUS-2170).
+            EdgeRefusedError: Edge answered — any HTTP status other than a
+                2xx with a valid decision, even if the connection dropped
+                while the body was being read — and no Aurora decision
+                replaced it. Raised in both fail modes (TRUS-2170).
             EdgeUnreachableError: no transport could produce a decision
-                AND ``fail_mode == "closed"``. Since TRUS-2159 this covers
-                an Aurora *availability* failure (connect, timeout, 5xx,
-                unparseable body) as well as an Edge one — previously an
-                Aurora failure escaped as an internal transport error and
-                ``fail_mode`` never applied to it.
+                AND ``fail_mode == "closed"``; or the failure carried no
+                evidence of a network outage (a host name that does not
+                resolve, a TLS failure, an unrecognized error), on Edge or
+                on Aurora, in either mode (TRUS-2170). Since TRUS-2159 this
+                covers an Aurora outage, 5xx or unparseable body too.
 
         Note:
             ``fail_mode`` governs availability only. A 4xx from Aurora —
             400/404/422 (bad request), 401/403 (bad credentials) or 429
-            (rate limited) — always propagates, even under
-            ``fail_mode="open"``. Absorbing those would turn a caller's
-            bug or a misconfigured key into a silent allow. They surface
-            as an internal transport error, which is not currently part
-            of the public exception surface.
+            (rate limited, including one the retry adapter consumed) —
+            always propagates, even under ``fail_mode="open"``. Absorbing
+            those would turn a caller's bug or a misconfigured key into a
+            silent allow. They surface as an internal transport error,
+            which is not currently part of the public exception surface.
+
+            ``fail_mode="open"`` allows only with positive evidence of an
+            outage — a refused, reset or aborted connection, a connect or
+            read timeout, an unreachable host or network, or a temporary
+            DNS failure (``EAI_AGAIN``) — or, on Aurora, a 5xx or an
+            unparseable 2xx body.
         """
         if not tool:
             raise ValidationError("guardrails.decide(): `tool` is required")
@@ -265,7 +315,7 @@ class GuardrailsEndpoint:
             )
 
         # ── Edge primary ────────────────────────────────────────────
-        last_edge_error: Optional[BaseException] = None
+        last_edge_error: Optional[TransportError] = None
         last_aurora_error: Optional[TransportError] = None
         if edge is not None:
             try:
@@ -285,6 +335,8 @@ class GuardrailsEndpoint:
                     extra={
                         "reason": str(exc),
                         "status_code": exc.status_code,
+                        "edge_answered": exc.answered,
+                        "network_outage": exc.outage,
                         "fallback_available": aurora is not None,
                     },
                 )
@@ -321,17 +373,52 @@ class GuardrailsEndpoint:
                 # Only availability failures are absorbed. A 4xx/401/403/429 is
                 # re-raised: turning a malformed request or a bad credential into
                 # an allow would be a far worse bug than the one being fixed.
-                if not exc.is_availability_failure:
+                # TRUS-2170: a failure where Aurora did not answer is kept, so it
+                # can raise the public EdgeUnreachableError below; it reaches
+                # fail_mode only with outage evidence.
+                if exc.answered and not exc.is_availability_failure:
                     raise
                 logger.info(
                     "trustmodel.guardrails.aurora_failed",
-                    extra={"reason": str(exc), "status_code": exc.status_code},
+                    extra={
+                        "reason": str(exc),
+                        "status_code": exc.status_code,
+                        "network_outage": exc.outage,
+                    },
                 )
                 last_aurora_error = exc
             else:
                 return _decision_from_aurora(raw)
 
-        # ── Neither succeeded: fail_mode decides ────────────────────
+        # ── Neither succeeded ───────────────────────────────────────
+        # TRUS-2170: an Edge that answered — any HTTP status, or a 2xx without a
+        # usable decision — refused. That is a decision about this call, not an
+        # outage: fail_mode="open" would silently disable the guardrail (a 401
+        # from a revoked credential became "allow everything"). It blocks in both
+        # modes, including when Aurora was tried and was unavailable too.
+        if last_edge_error is not None and last_edge_error.answered:
+            # status_code is None for a malformed 2xx: the status was fine, the
+            # body was not. ``last_error.status_code`` keeps the raw status.
+            refused_status = None if last_edge_error.malformed else last_edge_error.status_code
+            if last_edge_error.token_request:
+                what = "token request refused"
+            elif last_edge_error.malformed:
+                what = "malformed reply"
+            elif refused_status is not None:
+                what = f"HTTP {refused_status}"
+            else:
+                what = "an HTTP error"
+            fallback = (
+                "Aurora was unreachable"
+                if aurora is not None
+                else "no Aurora fallback is configured"
+            )
+            raise EdgeRefusedError(
+                f"Edge refused the decision ({what}) and {fallback}",
+                status_code=refused_status,
+                last_error=last_edge_error,
+            )
+
         # TRUS-2159: reachable now for an Aurora availability failure too, not
         # only when Aurora was never configured.
         last_error = last_aurora_error or last_edge_error
@@ -348,7 +435,14 @@ class GuardrailsEndpoint:
         else:
             unreachable = "Edge unreachable"
 
-        if self._client.fail_mode == "open":
+        # TRUS-2170: fail_mode="open" applies only with positive evidence of a
+        # network outage. A host name that does not resolve, a TLS failure or an
+        # unrecognized error may never have reached Edge or Aurora: a typo fails
+        # on every call, and a TLS failure may mean interception.
+        outage_evidence = (last_edge_error is None or last_edge_error.outage) and (
+            last_aurora_error is None or last_aurora_error.is_availability_failure
+        )
+        if self._client.fail_mode == "open" and outage_evidence:
             logger.warning(
                 "trustmodel.guardrails.fail_open",
                 extra={
@@ -365,9 +459,16 @@ class GuardrailsEndpoint:
                 source=attempted,
                 stale=True,
             )
+        if self._client.fail_mode == "open":
+            message = (
+                f"{unreachable}, without evidence of a network outage, so fail_mode=open "
+                "does not apply"
+            )
+        else:
+            message = f"{unreachable} (fail_mode=closed)"
         raise EdgeUnreachableError(
-            (f"{unreachable} (fail_mode=closed)" + (f": {last_error}" if last_error else "")),
-            last_error=last_error if isinstance(last_error, Exception) else None,
+            message + (f": {last_error}" if last_error else ""),
+            last_error=last_error,
         )
 
 
@@ -428,6 +529,26 @@ def _build_aurora_body(
 # stays in its documented allow/deny/redact vocabulary.
 _AUDIT = "audit"
 
+# TRUS-2170: the verdicts Edge sends (trustmodel-edge ``engine/evaluator.py``:
+# allow | deny | redact; ``audit`` per TRUS-2158). Anything else — missing,
+# empty, another type, an unknown word — is a malformed reply, not a decision.
+# Raised inside decide()'s Edge try block, so it falls back to Aurora when
+# Aurora is available and raises EdgeRefusedError when it is not.
+_EDGE_VERDICTS = frozenset({"allow", "deny", "redact", _AUDIT})
+
+
+def _latency_ms(value: Any) -> float:
+    """Server-reported latency, or 0.0 when absent or not a finite number.
+
+    Diagnostic only — a bad value must not turn a valid decision into an
+    exception (``float("abc")`` used to escape decide() as ValueError).
+    """
+    try:
+        latency = float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return latency if math.isfinite(latency) else 0.0
+
 
 def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
     redactions = raw.get("redactions") or []
@@ -436,7 +557,14 @@ def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
     framework_tags = raw.get("matched_framework_tags") or []
     if not isinstance(framework_tags, list):
         framework_tags = []
-    verdict = str(raw.get("verdict", ""))
+    raw_verdict = raw.get("verdict")
+    if not isinstance(raw_verdict, str) or raw_verdict not in _EDGE_VERDICTS:
+        raise TransportError(
+            "edge returned a decision without a valid verdict",
+            answered=True,
+            malformed=True,
+        )
+    verdict = raw_verdict
     policy_action = verdict
     if verdict == _AUDIT:
         verdict = "allow"
@@ -447,7 +575,7 @@ def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
         reason=str(raw.get("reason", "") or ""),
         redactions=[str(p) for p in redactions],
         matched_framework_tags=[str(t) for t in framework_tags],
-        latency_ms=float(raw.get("latency_ms", 0.0) or 0.0),
+        latency_ms=_latency_ms(raw.get("latency_ms")),
         policy_id=raw.get("policy_id") or None,
         policy_version=raw.get("policy_version") or None,
         trust_score=None,
@@ -481,7 +609,7 @@ def _decision_from_aurora(raw: Dict[str, Any]) -> Decision:
         reason=str(raw.get("reason", "") or ""),
         redactions=redactions,
         matched_framework_tags=[],
-        latency_ms=float(raw.get("latency_ms", 0.0) or 0.0),
+        latency_ms=_latency_ms(raw.get("latency_ms")),
         policy_id=policy_id,
         policy_version=None,
         trust_score=trust_score_int,

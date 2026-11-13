@@ -807,6 +807,8 @@ except APIError as e:
 | `ModelNotFoundError` | Requested model doesn't exist |
 | `EvaluationNotFoundError` | Requested evaluation doesn't exist |
 | `APIError` | General API error (base class) |
+| `EdgeRefusedError` | `guardrails.decide()`: Edge answered with a non-2xx status or a malformed reply, and no Aurora decision replaced it. Raised under both `fail_mode` values |
+| `EdgeUnreachableError` | `guardrails.decide()`: no transport could be reached, and `fail_mode="closed"`, or the failure (Edge or Aurora) carried no evidence of a network outage |
 
 ## Rate Limiting
 
@@ -1671,17 +1673,65 @@ The SDK picks a transport at call time based on what's configured on the client:
 
 | `edge_url` | `api_key` | Behavior |
 | --- | --- | --- |
-| set | set | **Recommended.** Edge primary, Aurora fallback on transport failure. |
-| set | `None` | Edge-only. No fallback; `fail_mode` decides what happens when Edge is unreachable. |
+| set | set | **Recommended.** Edge primary, Aurora fallback on any Edge failure (outage, HTTP error, malformed reply). |
+| set | `None` | Edge-only. No fallback. See `fail_mode` below for what each Edge failure does. |
 | not set | set | Aurora-direct (every decision crosses the public internet). Suitable for SaaS Direct mode and dev. |
 
-`edge_url` can also come from the `TRUSTMODEL_EDGE_URL` environment variable. An explicit constructor arg always wins; pass `edge_url=""` to explicitly disable Edge even when the env var is set.
+`edge_url` can also come from the `TRUSTMODEL_EDGE_URL` environment variable. An explicit constructor arg always wins; pass `edge_url=""` to explicitly disable Edge even when the env var is set. Surrounding whitespace is trimmed, so a whitespace-only value also disables Edge.
+
+`edge_url` must be an absolute `http://` or `https://` URL with no credentials, query or fragment (for example `http://trustmodel-edge:8080`). Anything else makes `guardrails.decide()` raise `ValidationError` before any request, without falling back to Aurora or applying `fail_mode`. The rest of the client (evaluations, credits, the CLI) is unaffected by a bad `edge_url`.
 
 ### `fail_mode` — what happens when both transports fail
 
 `fail_mode="closed"` (the default) raises `EdgeUnreachableError`. Policy enforcement should fail safe: if the SDK can't reach a decision endpoint, the caller should treat that as deny and refuse to proceed with the tool call.
 
-`fail_mode="open"` swaps the exception for a synthetic `Decision(verdict="allow", rule_id="fail_open", stale=True, source="edge")`. The `stale=True` flag makes it distinguishable from a real allow in any downstream audit. Set this only when availability outranks correctness.
+`fail_mode="open"` swaps the exception for a synthetic `Decision(verdict="allow", rule_id="fail_open", stale=True)`, with `source` naming the transport that failed. The `stale=True` flag makes it distinguishable from a real allow in any downstream audit. Set this only when availability outranks correctness.
+
+`fail_mode` covers **outages only**. When no Aurora decision is available, each Edge failure is handled like this:
+
+| Edge failure | `fail_mode="closed"` | `fail_mode="open"` |
+| --- | --- | --- |
+| Connection refused, reset or closed without a reply; connect or read timeout; host or network unreachable; temporary DNS failure (`EAI_AGAIN`) | `EdgeUnreachableError` | `fail_open` allow |
+| Edge answered with any status other than 2xx: 401 for a revoked credential, 403, 429, 5xx including Edge's own 503, a 3xx (redirects from Edge are not followed). Also when the connection drops while the body is read | `EdgeRefusedError` | `EdgeRefusedError` |
+| Edge answered 2xx with a body that can't be read, isn't a JSON object, or has no valid `verdict` (`allow`, `deny`, `redact`, `audit`) | `EdgeRefusedError` | `EdgeRefusedError` |
+| Host name does not exist (NXDOMAIN), TLS failure (including certificate verification), any unrecognized error | `EdgeUnreachableError` | `EdgeUnreachableError` |
+| Unusable `edge_url`, an invalid header value, `args` that aren't valid JSON (a `datetime`, `NaN`, `Infinity`) | `ValidationError` | `ValidationError` |
+
+An Edge that answered refused this call, so failing open would silently disable the guardrail. A mistyped host name or an intercepted TLS connection fails on every call and is not evidence of an outage. The Node SDK applies the same rule to Edge.
+
+When Aurora is configured, any Edge failure except the `ValidationError` row falls back to Aurora, and Aurora's decision is returned. When Aurora fails too, or is the only transport:
+
+| Aurora failure | `fail_mode="closed"` | `fail_mode="open"` |
+| --- | --- | --- |
+| Outage (as in the first Edge row), 5xx, or a 2xx body that can't be read or isn't JSON | `EdgeUnreachableError` | `fail_open` allow, unless Edge answered (then `EdgeRefusedError`) or failed without outage evidence (then `EdgeUnreachableError`) |
+| NXDOMAIN, TLS failure, unrecognized error | `EdgeUnreachableError` | `EdgeUnreachableError` |
+| 4xx, 429, or 2xx JSON that isn't an object | raises the internal transport error | same |
+
+**Deployment notes:**
+
+- **A proxy or load balancer in front of Edge** answers 502/503/504 when Edge is down. That is an answer, so `fail_mode="open"` raises `EdgeRefusedError` instead of allowing. `requests` honours `HTTP_PROXY`/`HTTPS_PROXY`; set `NO_PROXY` for the Edge host if Edge is on the same network.
+- **A service-name `edge_url`** (`http://trustmodel-edge:8080` under Docker Compose) can stop resolving while the container restarts. That is NXDOMAIN, so `fail_mode="open"` raises `EdgeUnreachableError` for that window.
+- **A TLS-inspecting corporate proxy in front of Aurora** fails certificate verification on every call: `requests` uses the `certifi` bundle, not the operating system's store. Set `REQUESTS_CA_BUNDLE` to a bundle that includes the proxy's CA.
+
+Treat every exception from `decide()` as "do not run the tool call":
+
+```python
+from trustmodel import EdgeRefusedError, EdgeUnreachableError, TrustModelError
+
+try:
+    decision = client.guardrails.decide(tool="email.send", args=proposed_args,
+                                        agent_id="my-agent", policy_name="default")
+except EdgeRefusedError as e:      # Edge answered: e.status_code (None for a malformed reply)
+    raise PolicyDenial(f"guardrail refused (HTTP {e.status_code})")
+except EdgeUnreachableError:       # nothing reachable, and fail_mode did not apply
+    raise PolicyDenial("guardrail unavailable")
+except TrustModelError:            # configuration and OAuth errors
+    raise PolicyDenial("guardrail error")
+except Exception:                  # Aurora 4xx/429 surface as an internal transport error
+    raise PolicyDenial("guardrail error")
+```
+
+Edge and Aurora transport error messages never include a server reply body, a URL or a host name: they name the HTTP status, or the exception class and error code (for example `ConnectionRefusedError [ECONNREFUSED]`). Up to 200 bytes of the reply body are on `e.last_error.response_text` for debugging; treat that as server output and avoid logging it where it could contain request values. OAuth token errors are reported as before.
 
 ### The `Decision` shape
 
@@ -1732,7 +1782,25 @@ When `edge_url` is not configured and Aurora is the only path, a missing `agent_
 
 ### Edge authentication
 
-Edge currently accepts unauthenticated requests in-cluster. The SDK uses a `RuntimeTransport` abstraction (see `trustmodel.endpoints._runtime_transport`) so future Edge auth — SVID, JWT, mTLS, service tokens — can be added without changing the public `client.guardrails.decide()` signature.
+Edge's `/v1/decide` accepts only a bearer JWT that the same Edge issued, from its token endpoint (`/v1/oauth/token`, also served at `/mcp/oauth/token`). Point the OAuth provider at Edge:
+
+```python
+from trustmodel import TrustModelClient
+from trustmodel.oauth import OAuthClientCredentials, Scopes
+
+edge_url = "http://trustmodel-edge:8080"
+auth = OAuthClientCredentials(client_id="...", client_secret="...",
+                              base_url=edge_url, scopes=[Scopes.GOVERN_ENFORCE])
+client = TrustModelClient(auth=auth, edge_url=edge_url)
+```
+
+A bearer token goes only to the origin that issued it. The SDK sends the OAuth bearer to Edge only when the provider's `base_url` has the same scheme, host and port as `edge_url`. An Aurora-issued token, and the org API key, are never sent to Edge: Edge gets no `Authorization` header, answers 401, and the call falls back to Aurora when Aurora is configured. Aurora's `X-Organization-ID` header is never sent to Edge either; Edge takes its tenant from its own enrollment config.
+
+With this setup and no `base_url`, the client's base URL is Edge itself, so the client is Edge-only: there is no Aurora fallback, an Edge refusal raises `EdgeRefusedError`, and an outage follows `fail_mode`. To keep an Aurora fallback, pass `base_url` with Aurora's URL. Aurora is never treated as being at Edge's origin. In the other direction, an Edge-issued token is never sent to Aurora: with `base_url=<Aurora>`, the fallback carries no bearer, and Aurora answers 401.
+
+A failure to fetch the OAuth token follows the same rules as the decision request. If Edge's token endpoint is down, the call falls back to Aurora and then `fail_mode` applies. If Edge's token endpoint rejects the client, that is an Edge refusal. If Aurora's token endpoint rejects the client, `AuthenticationError` is raised.
+
+The SDK uses a `RuntimeTransport` abstraction (see `trustmodel.endpoints._runtime_transport`) so other Edge auth (SVID, mTLS, service tokens) can be added without changing the public `client.guardrails.decide()` signature.
 
 ## AgentCert
 

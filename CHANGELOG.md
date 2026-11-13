@@ -7,7 +7,174 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+Targets **3.10.0** (minor): the TRUS-2170 entries below change what a
+`fail_mode="open"` caller receives, and which exception a `fail_mode="closed"`
+caller receives for an Edge HTTP error.
+
+### Upgrading from 3.9
+
+**Catch `EdgeRefusedError` wherever you catch `EdgeUnreachableError`.** In
+3.9, every Edge failure under `fail_mode="closed"` raised
+`EdgeUnreachableError`. From 3.10, an Edge that answered (an HTTP error status,
+a redirect, or a 2xx without a valid decision) raises `EdgeRefusedError`
+instead, in both fail modes. It is not a subclass of `EdgeUnreachableError`,
+so `except EdgeUnreachableError:` alone no longer catches it, and an agent loop
+written that way stops with an uncaught exception. The SDK still never returns
+an allow in this case. Both exceptions subclass `TrustModelError`.
+
+```python
+from trustmodel import EdgeRefusedError, EdgeUnreachableError
+
+try:
+    decision = client.guardrails.decide(...)
+except (EdgeUnreachableError, EdgeRefusedError):
+    deny()  # do not run the tool call
+```
+
+### Added
+- **`EdgeRefusedError`** (TRUS-2170), exported from `trustmodel`. Raised by
+  `guardrails.decide()` when Edge answered without a usable decision and no
+  Aurora decision replaced it. `status_code` is the HTTP status Edge answered
+  with, or `None` for a malformed 2xx reply. Not a subclass of
+  `EdgeUnreachableError`, so "refused" and "down" can be told apart.
+
+### Security
+- **`guardrails.decide()` no longer fails open when Edge answers** (TRUS-2170).
+  With `fail_mode="open"` and no Aurora fallback, every Edge failure became
+  `Decision(verdict="allow", rule_id="fail_open", stale=True)`: a 401 from a
+  revoked credential, a 403 whose body said `deny`, a 5xx, a non-JSON reply.
+  Edge's 5xx and 429 arrived with no status code at all, because the client's
+  retry adapter raises `RetryError` once retries run out, so they looked like an
+  outage. The guardrail was silently disabled.
+
+  `fail_mode="open"` now applies only with positive evidence of a network
+  outage: a refused, reset or aborted connection, a connect or read timeout, an
+  unreachable host or network, or a temporary DNS failure (`EAI_AGAIN`). This is
+  the Node SDK's rule (TRUS-2167).
+
+  | Edge failure, no Aurora decision | 3.9.0 | Now |
+  |---|---|---|
+  | Any HTTP status other than 2xx, retried or not, even if the connection drops mid-body | `fail_open` allow | `EdgeRefusedError`, both modes |
+  | 3xx redirect | followed | not followed: `EdgeRefusedError`, both modes |
+  | 2xx whose body can't be read, isn't a JSON object, or has no valid `verdict` | `fail_open` allow, or a `Decision` with `verdict=""` | `EdgeRefusedError`, both modes |
+  | Host name doesn't resolve (NXDOMAIN), TLS failure, unrecognized error | `fail_open` allow | `EdgeUnreachableError`, both modes |
+  | Unusable `edge_url`, invalid header value, `args` that aren't valid JSON | `fail_open` allow | `ValidationError`, nothing sent, never a fallback |
+  | Outage (as listed above) | `fail_open` allow | unchanged |
+
+- **The same rule now applies to Aurora failures where nothing answered**
+  (TRUS-2170). A Direct HTTP agent (no `edge_url`) with `fail_mode="open"` got
+  an allow on every call when the `base_url` host didn't resolve or Aurora's TLS
+  certificate failed verification. Those now raise `EdgeUnreachableError` in
+  both modes. Aurora outages, 5xx and 2xx bodies that can't be read or parsed
+  still apply `fail_mode`, as TRUS-2159 shipped them. The Node SDK's handling of
+  Aurora failures is tracked separately.
+
+- **Aurora credentials are no longer sent to Edge** (TRUS-2170). Two cases:
+  - With both `api_key` and `edge_url`, the session's `Authorization: Bearer
+    <api_key>` header was merged into every Edge request.
+  - With `auth=OAuthClientCredentials(base_url=<Aurora>)` and `edge_url`, the
+    Aurora-issued OAuth bearer was sent to Edge.
+
+  Either way, the Aurora credential went to whatever `edge_url` pointed at. A
+  bearer now goes only to the origin that issued it. Edge receives the OAuth
+  bearer only when the provider's `base_url` has the same scheme, host and port
+  as `edge_url` (the TRUS-1270 setup, where Edge mints the token); otherwise it
+  receives no `Authorization` header. Aurora requests are unchanged. A real
+  Edge accepts only its own JWT and answered these credentials with 401, so no
+  decision changes.
+
+- **An Edge-issued OAuth token is no longer sent to Aurora** (TRUS-2170). With
+  `auth=OAuthClientCredentials(base_url=<edge>)` and an explicit
+  `base_url=<Aurora>`, the Aurora fallback in `decide()` sent the Edge-minted
+  bearer to Aurora. The fallback now sends the OAuth bearer only when the
+  provider's `base_url` has the same origin as the client's `base_url`. Aurora
+  answered an Edge token with 401 anyway, so no decision changes.
+
+- **The organization ID is no longer sent to Edge** (TRUS-2170). With
+  `organization_id` (or `TRUSTMODEL_ORGANIZATION_ID`) set, the session's
+  `X-Organization-ID` header, Aurora's tenant scoping, was merged into every
+  Edge request. Edge takes its tenant from its own enrollment config and never
+  read it. Aurora requests and every other endpoint still send it.
+
+- **An Aurora 429 no longer fails open** (TRUS-2170). TRUS-2159 documented that
+  a 429 always propagates, but once the retry adapter consumed it the status was
+  lost and it was treated as unavailability. The status is now recovered.
+
+- **No server text, URL or host name in Edge or Aurora transport error
+  messages** (TRUS-2170). They used to include up to 200 characters of the reply
+  body and the `requests` exception text, which repeats the URL; both reached
+  `Decision.reason` and the `trustmodel.guardrails.*` log lines. Messages now
+  carry the HTTP status, or exception class and error-code names. Up to 200
+  bytes of the body are on `TransportError.response_text`, read from the stream
+  so a large error body is never buffered. Exceptions for requests that could
+  not be built are raised without a chained cause, so a header value cannot
+  reach a logged traceback. OAuth token errors are unchanged.
+
+### Changed — read before upgrading if you use `fail_mode="open"` or catch exceptions around `decide()`
+- **Closed mode:** an Edge HTTP error or malformed reply raises
+  `EdgeRefusedError`, not `EdgeUnreachableError`. Catch both, or
+  `TrustModelError`.
+- **Edge + Aurora, Aurora unavailable too:** an Edge that answered raises
+  `EdgeRefusedError` instead of failing open.
+- **Proxies and load balancers in front of Edge:** when Edge is down, a proxy
+  answers 502/503/504 instead of the connection failing. That is an answer, so
+  Edge-only `fail_mode="open"` now raises `EdgeRefusedError` where it used to
+  allow. `requests` honours `HTTP_PROXY`/`HTTPS_PROXY`; set `NO_PROXY` for the
+  Edge host if Edge is on the same network.
+- **Service-name Edge URLs** (`http://trustmodel-edge:8080` under Docker
+  Compose): while the Edge container restarts, the name may stop resolving.
+  That is NXDOMAIN, so `fail_mode="open"` raises `EdgeUnreachableError` for
+  that window instead of allowing. The Node SDK documents the same behaviour.
+- **TLS-inspecting corporate proxies in front of Aurora:** `requests` verifies
+  against the `certifi` bundle, not the operating system's store, so a proxy
+  certificate fails verification on every call. Aurora-only
+  `fail_mode="open"` clients that were silently allowing every call now raise.
+  Point `REQUESTS_CA_BUNDLE` at a bundle that includes the proxy's CA.
+- **A bad `edge_url` with Aurora configured:** 3.9.0 failed the Edge call and
+  quietly used Aurora's decision on every call. `decide()` now raises
+  `ValidationError` until `edge_url` is fixed. Client construction and every
+  other endpoint are unaffected, except that `edge_url="   "` with no API key or
+  OAuth now raises at construction, as `edge_url=""` always did.
+- **`args` that aren't valid JSON** (a `datetime`, a `set`, `NaN`, `Infinity`)
+  raise `ValidationError` before any request. 3.9.0 raised `TypeError`, or on
+  `requests` < 2.27 sent `NaN` as bare text.
+- **Aurora 2xx whose JSON isn't an object** (`null`, a number, a list) raises
+  the internal transport error in both modes. 3.9.0 raised `TypeError`, or
+  turned a list of pairs into a decision.
+- **Edge-issued OAuth with no `base_url`** (`auth=OAuthClientCredentials(base_url=<edge>)`,
+  the TRUS-1270 setup): the client's base URL was Edge itself, so after an Edge
+  failure `decide()` posted an "Aurora fallback" to Edge's
+  `/api/v1/guardrails/check`. A real Edge answers that with 404, and every Edge
+  refusal surfaced as the internal transport error. A client whose base URL has
+  the same origin as `edge_url` now has no Aurora fallback: an Edge refusal
+  raises `EdgeRefusedError`, an outage follows `fail_mode`, and `agent_id` is
+  optional. Pass `base_url=` with Aurora's URL to keep a real fallback.
+- **An OAuth token-fetch failure in `decide()`** used to raise `TrustModelError`
+  or `AuthenticationError` before the decision request, skipping the Aurora
+  fallback and `fail_mode`. It is now classified like the decision request:
+  - The token endpoint did not answer: an outage (refused, reset, timeout,
+    `EAI_AGAIN`) falls back to Aurora, then follows `fail_mode`. NXDOMAIN, a
+    TLS failure or an unknown error never allows.
+  - Edge's token endpoint answered (4xx, 5xx, or a 2xx that is not a token):
+    Edge refused. It falls back to Aurora, or raises `EdgeRefusedError`
+    ("token request refused", `status_code=None`).
+  - Aurora's token endpoint answered: the error propagates unchanged, so a
+    rejected Aurora credential still raises `AuthenticationError`.
+
+### Known limitation
+- An Edge that answers 429/5xx and then drops the connection while the client's
+  retry adapter retries it ends as an outage, because only the last attempt's
+  failure is visible. Removing POST retries (TRUS-2344) closes this.
+
 ### Fixed
+- **An OAuth token reply that is valid JSON but not an object** (a list, string,
+  number or `null`) raised a raw `TypeError` (2xx) or `AttributeError` (error
+  status) from every OAuth-authenticated call (TRUS-2170). A 2xx now raises
+  `TrustModelError`. An error status raises `AuthenticationError` (4xx) or
+  `TrustModelError` (5xx), with the HTTP status as the error. In `decide()`, Edge's
+  token endpoint replying this way is an Edge refusal.
+- **A non-numeric `latency_ms` in a reply no longer raises `ValueError`**; it is
+  reported as `0.0` (TRUS-2170).
 - **`guardrails.bound_policy(slug=...)` rejects a slug the server route would
   not accept** (TRUS-2342). The slug went into the URL path unencoded, and
   `urljoin` resolves dot segments, so `bound_policy(slug="..")` requested
