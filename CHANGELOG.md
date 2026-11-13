@@ -11,6 +11,26 @@ Targets **3.10.0** (minor): the TRUS-2170 entries below change what a
 `fail_mode="open"` caller receives, and which exception a `fail_mode="closed"`
 caller receives for an Edge HTTP error.
 
+### Upgrading from 3.9
+
+**Catch `EdgeRefusedError` wherever you catch `EdgeUnreachableError`.** In
+3.9, every Edge failure under `fail_mode="closed"` raised
+`EdgeUnreachableError`. From 3.10, an Edge that answered (an HTTP error status,
+a redirect, or a 2xx without a valid decision) raises `EdgeRefusedError`
+instead, in both fail modes. It is not a subclass of `EdgeUnreachableError`,
+so `except EdgeUnreachableError:` alone no longer catches it, and an agent loop
+written that way stops with an uncaught exception. The SDK still never returns
+an allow in this case. Both exceptions subclass `TrustModelError`.
+
+```python
+from trustmodel import EdgeRefusedError, EdgeUnreachableError
+
+try:
+    decision = client.guardrails.decide(...)
+except (EdgeUnreachableError, EdgeRefusedError):
+    deny()  # do not run the tool call
+```
+
 ### Added
 - **`EdgeRefusedError`** (TRUS-2170), exported from `trustmodel`. Raised by
   `guardrails.decide()` when Edge answered without a usable decision and no
