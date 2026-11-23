@@ -5,9 +5,9 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [Unreleased]
+## [3.10.0] - 2026-11-23
 
-Targets **3.10.0** (minor): the TRUS-2170 entries below change what a
+A **minor** release: the TRUS-2170 entries below change what a
 `fail_mode="open"` caller receives, and which exception a `fail_mode="closed"`
 caller receives for an Edge HTTP error.
 
