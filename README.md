@@ -23,8 +23,31 @@
 
 Evaluate AI models for safety, bias, and performance with a simple, intuitive interface.
 
+## Upgrading from 3.9
+
+**If you call `client.guardrails.decide()`, catch `EdgeRefusedError` wherever you catch `EdgeUnreachableError`.**
+
+- In 3.9, every Edge failure under `fail_mode="closed"` raised `EdgeUnreachableError`.
+- From 3.10, an Edge that answered raises `EdgeRefusedError` instead, in both fail modes. "Answered" means an HTTP error status, a redirect, or a 2xx without a valid decision.
+- `EdgeRefusedError` is not a subclass of `EdgeUnreachableError`. Code that catches only `EdgeUnreachableError` no longer catches it, so an agent loop written that way stops with an uncaught exception.
+- The SDK still never returns an allow in this case.
+
+```python
+from trustmodel import EdgeRefusedError, EdgeUnreachableError
+
+try:
+    decision = client.guardrails.decide(...)
+except (EdgeUnreachableError, EdgeRefusedError):
+    deny()  # do not run the tool call
+```
+
+Both exceptions subclass `TrustModelError`.
+
+`fail_mode="open"` now allows only on a network outage. An Edge that answers with an HTTP error, a host name that doesn't resolve, or a TLS failure no longer returns an allow. To check your deployment, see "`fail_mode` — what happens when both transports fail" under [Runtime Guardrails](#runtime-guardrails-v230).
+
 ## Table of Contents
 
+- [Upgrading from 3.9](#upgrading-from-39)
 - [Features](#features)
 - [Installation](#installation)
 - [Prerequisites](#prerequisites)
@@ -1683,7 +1706,7 @@ The SDK picks a transport at call time based on what's configured on the client:
 
 ### `fail_mode` — what happens when both transports fail
 
-`fail_mode="closed"` (the default) raises `EdgeUnreachableError`. Policy enforcement should fail safe: if the SDK can't reach a decision endpoint, the caller should treat that as deny and refuse to proceed with the tool call.
+When no decision endpoint can be reached, `fail_mode="closed"` (the default) raises `EdgeUnreachableError`. An Edge that answered without a usable decision (an HTTP error status, a redirect, or a malformed reply) raises `EdgeRefusedError` in both modes; the tables below list every case. Policy enforcement should fail safe: treat either exception as deny and refuse to proceed with the tool call.
 
 `fail_mode="open"` swaps the exception for a synthetic `Decision(verdict="allow", rule_id="fail_open", stale=True)`, with `source` naming the transport that failed. The `stale=True` flag makes it distinguishable from a real allow in any downstream audit. Set this only when availability outranks correctness.
 
