@@ -1744,8 +1744,8 @@ from trustmodel import EdgeRefusedError, EdgeUnreachableError, TrustModelError
 try:
     decision = client.guardrails.decide(tool="email.send", args=proposed_args,
                                         agent_id="my-agent", policy_name="default")
-except EdgeRefusedError as e:      # Edge answered: e.status_code (None for a malformed reply)
-    raise PolicyDenial(f"guardrail refused (HTTP {e.status_code})")
+except EdgeRefusedError as e:      # Edge answered; e.status_code may be None (see below)
+    raise PolicyDenial(f"guardrail refused: {e}")
 except EdgeUnreachableError:       # nothing reachable, and fail_mode did not apply
     raise PolicyDenial("guardrail unavailable")
 except TrustModelError:            # configuration and OAuth errors
@@ -1753,6 +1753,8 @@ except TrustModelError:            # configuration and OAuth errors
 except Exception:                  # Aurora 4xx/429 surface as an internal transport error
     raise PolicyDenial("guardrail error")
 ```
+
+`EdgeRefusedError.status_code` is the HTTP status Edge answered with. It is `None` when there is no usable status: a malformed 2xx reply, an error status that the client's retry adapter consumed and the SDK could not recover, or a refused OAuth token request. The exception message always says which (for example `Edge refused the decision (HTTP 401) and no Aurora fallback is configured`).
 
 Edge and Aurora transport error messages never include a server reply body, a URL or a host name: they name the HTTP status, or the exception class and error code (for example `ConnectionRefusedError [ECONNREFUSED]`). Up to 200 bytes of the reply body are on `e.last_error.response_text` for debugging; treat that as server output and avoid logging it where it could contain request values. OAuth token errors are reported as before.
 

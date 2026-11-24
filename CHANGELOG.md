@@ -11,6 +11,21 @@ A **minor** release: the TRUS-2170 entries below change what a
 `fail_mode="open"` caller receives, and which exception a `fail_mode="closed"`
 caller receives for an Edge HTTP error.
 
+**Versioning exception (TRUS-2170).** The exception change is breaking for code
+that catches only `EdgeUnreachableError`. It ships in a minor on purpose:
+
+- A 4.0.0 would leave every `trustmodel<4` pin on 3.9, where a revoked
+  credential or an Edge `deny` under `fail_mode="open"` becomes an allow. The
+  fix has to reach those installs.
+- The break fails closed. An uncaught `EdgeRefusedError` stops the tool call;
+  it never allows it.
+- `EdgeRefusedError` stays a sibling of `EdgeUnreachableError`, not a subclass.
+  As a subclass, a refusal would reach every handler written for an outage,
+  including one that proceeds on an outage, which moves the fail-open into the
+  caller's code.
+- Decided on TRUS-2170 on 9 Nov 2026 and accepted in the review of #66. 3.9.0
+  also changed what `decide()` returns, in a minor.
+
 ### Upgrading from 3.9
 
 **Catch `EdgeRefusedError` wherever you catch `EdgeUnreachableError`.** In
@@ -35,7 +50,9 @@ except (EdgeUnreachableError, EdgeRefusedError):
 - **`EdgeRefusedError`** (TRUS-2170), exported from `trustmodel`. Raised by
   `guardrails.decide()` when Edge answered without a usable decision and no
   Aurora decision replaced it. `status_code` is the HTTP status Edge answered
-  with, or `None` for a malformed 2xx reply. Not a subclass of
+  with, or `None` when there is no usable status: a malformed 2xx reply, an
+  error status that the client's retry adapter consumed and the SDK could not
+  recover, or a refused OAuth token request. Not a subclass of
   `EdgeUnreachableError`, so "refused" and "down" can be told apart.
 
 ### Security
