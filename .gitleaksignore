@@ -35,7 +35,18 @@ ced4ff1f82e8973988a1ec838358e45b10908df5:tests/test_guardrails.py:generic-api-ke
 48ac0ce8ebff2838bc900be662ffa321db7dff33:tests/test_trus2158_audit_action.py:generic-api-key:27
 48ac0ce8ebff2838bc900be662ffa321db7dff33:tests/test_trus2158_audit_action.py:generic-api-key:33
 #
-# NOT baselined: the 7 findings on examples/agp_oauth_decide_e2e.py:45,54 and
-# examples/edge_oauth_decide_e2e.py:62,75 (commits b497deb, 5b92c62). Those
-# are real OAuth client secrets. They are added here only after TRUS-2551
-# records each client as revoked or not found, or history is rewritten.
+# TRUS-2551: the three OAuth client_credentials pairs committed to examples/
+# in b497deb (12 Jun 2026) and 5b92c62 (16 Jun 2026), 7 findings. Real
+# secrets, issued by the committer's local aurora-gateway and Edge
+# (token URLs localhost:8000, localhost:8080, 127.0.0.1:8090), as he
+# confirmed on 25 Nov 2026. The QA and production lookup for each client is
+# recorded on TRUS-2625. Removed from the files in a8e64e2; history not
+# rewritten (decision on TRUS-2551). Do not extend this entry: any other
+# tmoa_ finding is a new leak.
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:generic-api-key:45
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:trustmodel-oauth-client-secret:45
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:generic-api-key:54
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:trustmodel-oauth-client-secret:54
+5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:trustmodel-oauth-client-secret:62
+5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:generic-api-key:75
+5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:trustmodel-oauth-client-secret:75
