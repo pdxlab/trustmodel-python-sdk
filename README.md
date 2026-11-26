@@ -43,7 +43,7 @@ except (EdgeUnreachableError, EdgeRefusedError):
 
 Both exceptions subclass `TrustModelError`.
 
-`fail_mode="open"` now allows only on a network outage. An Edge that answers with an HTTP error, a host name that doesn't resolve, or a TLS failure no longer returns an allow. To check your deployment, see "`fail_mode` — what happens when both transports fail" under [Runtime Guardrails](#runtime-guardrails-v230).
+`fail_mode="open"` now allows only on a network outage. An Edge that answers with an HTTP error, a host name that doesn't exist (NXDOMAIN), or a TLS failure no longer returns an allow. A temporary DNS failure (`EAI_AGAIN`) still counts as an outage. To check your deployment, see "`fail_mode` — what happens when both transports fail" under [Runtime Guardrails](#runtime-guardrails-v230).
 
 ## Table of Contents
 
