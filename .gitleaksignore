@@ -38,12 +38,12 @@ ced4ff1f82e8973988a1ec838358e45b10908df5:tests/test_guardrails.py:generic-api-ke
 # TRUS-2551: the three OAuth client_credentials pairs committed to examples/
 # in b497deb (12 Jun 2026) and 5b92c62 (16 Jun 2026), 7 findings. Real
 # secrets in form, issued by the committer's local aurora-gateway and Edge
-# (token URLs localhost:8000, localhost:8080, 127.0.0.1:8090), as he
-# confirmed on 25 Nov 2026. Looked up on 25 Nov 2026 (TRUS-2625): not found
-# in Azure QA or Azure prod. The GCP prod and AWS prod lookups are still
-# open on TRUS-2625, and TRUS-2551 stays open until they are recorded.
-# Baselined before those two on purpose: merging this scan protects main
-# now, and the baseline changes nothing about whether the clients exist.
+# (token URLs localhost:8000, localhost:8080, 127.0.0.1:8090), as the
+# committer confirmed on 25 Nov 2026. Looked up on 25 Nov 2026 (TRUS-2625):
+# not found in Azure QA or Azure prod. GCP prod and AWS prod were not
+# checked; that is an accepted exception, recorded on TRUS-2625: client_id
+# is random per database row (aurora-gateway mcp_remote/models.py), and
+# neither Azure database has any of the three pairs.
 # Removed from the files in a8e64e2; history not rewritten (decision on
 # TRUS-2551). Do not extend this entry: any other tmoa_ finding is a new
 # leak.
