@@ -1,0 +1,56 @@
+# Reviewed gitleaks false positives, one fingerprint per line
+# (commit:file:rule:line). A fingerprint pins one finding in one commit, so a
+# copy of the same value in a new file or commit is still reported.
+#
+# Add an entry only after checking the value is not a credential, and say why
+# in a comment above it. Changes here are reviewed like code (CODEOWNERS).
+#
+# TRUS-2551, 24 Nov 2026: 25 hits of the default generic-api-key rule on the
+# test placeholder API key used across tests/ (17 characters, the
+# "tm-test-key_" prefix plus five digits). Not a TrustModel key format; the
+# trustmodel-api-key rule does not match it.
+23b2f47c880c59899a7bd79bd34ff6285a676467:tests/test_client.py:generic-api-key:23
+23b2f47c880c59899a7bd79bd34ff6285a676467:tests/test_client.py:generic-api-key:24
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:75
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:105
+acdb206b549946415eafda19f20a5c5976667de1:tests/test_guardrails.py:generic-api-key:132
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:175
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:240
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:272
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:294
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:321
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:358
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:364
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:372
+88d9ba504db33a07f90dd25c4da62576b7eb46e9:tests/test_guardrails.py:generic-api-key:374
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:377
+b497debadeea44d7bb5f3cb516c57baf68d08616:tests/test_guardrails.py:generic-api-key:384
+88d9ba504db33a07f90dd25c4da62576b7eb46e9:tests/test_guardrails.py:generic-api-key:408
+fbaf86065dcc0f262c25b6fb2428d2beafedc59f:tests/test_guardrails.py:generic-api-key:739
+fbaf86065dcc0f262c25b6fb2428d2beafedc59f:tests/test_guardrails.py:generic-api-key:756
+fbaf86065dcc0f262c25b6fb2428d2beafedc59f:tests/test_guardrails.py:generic-api-key:777
+ced4ff1f82e8973988a1ec838358e45b10908df5:tests/test_guardrails.py:generic-api-key:830
+ced4ff1f82e8973988a1ec838358e45b10908df5:tests/test_guardrails.py:generic-api-key:905
+ced4ff1f82e8973988a1ec838358e45b10908df5:tests/test_guardrails.py:generic-api-key:1013
+48ac0ce8ebff2838bc900be662ffa321db7dff33:tests/test_trus2158_audit_action.py:generic-api-key:27
+48ac0ce8ebff2838bc900be662ffa321db7dff33:tests/test_trus2158_audit_action.py:generic-api-key:33
+#
+# TRUS-2551: the three OAuth client_credentials pairs committed to examples/
+# in b497deb (12 Jun 2026) and 5b92c62 (16 Jun 2026), 7 findings. Real
+# secrets in form, issued by the committer's local aurora-gateway and Edge
+# (token URLs localhost:8000, localhost:8080, 127.0.0.1:8090), as he
+# confirmed on 25 Nov 2026. Looked up on 25 Nov 2026 (TRUS-2625): not found
+# in Azure QA or Azure prod. The GCP prod and AWS prod lookups are still
+# open on TRUS-2625, and TRUS-2551 stays open until they are recorded.
+# Baselined before those two on purpose: merging this scan protects main
+# now, and the baseline changes nothing about whether the clients exist.
+# Removed from the files in a8e64e2; history not rewritten (decision on
+# TRUS-2551). Do not extend this entry: any other tmoa_ finding is a new
+# leak.
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:generic-api-key:45
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:trustmodel-oauth-client-secret:45
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:generic-api-key:54
+b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:trustmodel-oauth-client-secret:54
+5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:trustmodel-oauth-client-secret:62
+5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:generic-api-key:75
+5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:trustmodel-oauth-client-secret:75

@@ -23,17 +23,22 @@ Prerequisites:
     of 8080 to avoid colliding with aurora-gateway)
   * The org has an active ``EdgePolicy`` for the tenant (auto-seeded on
     first agent enrollment as of TRUS-1270 Phase 5 polish).
-  * An OAuth client minted with ``deployment_mode='edge'`` — values
-    below are placeholders; edit them or export the env vars listed in
-    ``main()``.
+  * An OAuth client minted with ``deployment_mode='edge'``, from
+    ``/api/v1/edge/agent/enroll/`` or
+    ``/api/v1/agp/agents/<slug>/oauth-client/``. Its credentials come from
+    the environment only; this file holds none and has no fallback
+    (TRUS-2551).
+
+The enrollment response's ``token_url`` says :8080 (the in-cluster
+default). When the trustmodel-edge repo's local .env binds it to :8090,
+point this script at :8090 explicitly via EDGE_URL.
 
 Run:
-    python examples/edge_oauth_decide_e2e.py
+    export EDGE_AGENT_ID=...  EDGE_CLIENT_ID=...  EDGE_CLIENT_SECRET=...
+    EDGE_URL=http://127.0.0.1:8090 python examples/edge_oauth_decide_e2e.py
 
-Or with custom credentials:
-    EDGE_CLIENT_ID=...  EDGE_CLIENT_SECRET=...  EDGE_AGENT_ID=... \\
-      EDGE_URL=http://127.0.0.1:8090 \\
-      python examples/edge_oauth_decide_e2e.py
+Never paste a client_secret into this file. Export it in your shell, or
+load it from a secrets manager.
 """
 
 from __future__ import annotations
@@ -49,37 +54,15 @@ _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-
-# Defaults from a local Phase 4 / Phase B enrollment. Edit these or
-# override via env vars when re-enrolling.
-"""
-EXAMPLE from /api/v1/edge/agent/enroll/ with deployment_mode="edge",
-or from /api/v1/agp/agents/<slug>/oauth-client/ (session-authed):
-
-{
-    "agent_id": "local-test-agent",
-    "client_id": "UT14qoW7ZYZlD7fj_-putWeFfmNY0mKz6LOC7EzFjYuSGlAZBJt1AQ",
-    "client_secret": "tmoa_5DjgRTeUsNkU4UHH-0pAperFCbmXT3uq3aqDixTUFzQy245kjt28HA",
-    "token_url": "http://localhost:8080/mcp/oauth/token",
-    "scope": "govern:enforce",
-    "token_ttl_seconds": 3600
-}
-
-Note the token_url in the enrollment response says :8080 (production
-in-cluster default). When the trustmodel-edge repo's local .env binds
-it to :8090, point this script at :8090 explicitly via EDGE_URL.
-"""
-DEFAULTS = {
-    "agent_id": "june16-1534-edge",
-    "client_id": "Hr42OfzkXDu3b1JN14bIk_0dEid0fg5ZR7A83APz6Mt2j5HWQZneRQ",
-    "client_secret": "tmoa_rerYsNTbJvoaivyon4oe7dQ4blqD3kp2QGLZ6-NZLxWh1d-rD7MSRA",
-    # The local Edge sidecar address. EDGE_URL doubles as:
-    #   - base_url for OAuthClientCredentials → token endpoint at
-    #     {EDGE_URL}/mcp/oauth/token
-    #   - edge_url for TrustModelClient → decide endpoint at
-    #     {EDGE_URL}/v1/decide
-    "edge_url": "http://127.0.0.1:8090",
-}
+# TRUS-2551: credentials are read from the environment, never from this file.
+REQUIRED_ENV = ("EDGE_AGENT_ID", "EDGE_CLIENT_ID", "EDGE_CLIENT_SECRET")
+# The local Edge sidecar address. EDGE_URL doubles as:
+#   - base_url for OAuthClientCredentials → token endpoint at
+#     {EDGE_URL}/mcp/oauth/token
+#   - edge_url for TrustModelClient → decide endpoint at
+#     {EDGE_URL}/v1/decide
+DEFAULT_EDGE_URL = "http://127.0.0.1:8090"
+EXIT_MISSING_ENV = 64  # EX_USAGE
 
 
 def _hr(title: str) -> None:
@@ -87,17 +70,35 @@ def _hr(title: str) -> None:
     print(f"===== {title} =====")
 
 
+def _require_env(names):
+    """Return {name: value} for every name, or None after reporting the unset ones."""
+    missing = [name for name in names if not os.environ.get(name, "").strip()]
+    if missing:
+        print(
+            "error: set " + ", ".join(missing) + " before running this script. "
+            "Credentials are read from the environment only; nothing was sent.",
+            file=sys.stderr,
+        )
+        return None
+    return {name: os.environ[name].strip() for name in names}
+
+
 def main() -> int:
+    # Checked before logging, imports or any network call, so a missing
+    # credential never produces a request.
+    env = _require_env(REQUIRED_ENV)
+    if env is None:
+        return EXIT_MISSING_ENV
+    agent_id = env["EDGE_AGENT_ID"]
+    client_id = env["EDGE_CLIENT_ID"]
+    client_secret = env["EDGE_CLIENT_SECRET"]
+    edge_url = (os.environ.get("EDGE_URL", "").strip() or DEFAULT_EDGE_URL).rstrip("/")
+
     # Enable urllib3 DEBUG so the actual HTTP traffic is visible.
     logging.basicConfig(
         level=logging.DEBUG,
         format="%(name)s %(levelname)s %(message)s",
     )
-
-    agent_id = os.environ.get("EDGE_AGENT_ID", DEFAULTS["agent_id"])
-    client_id = os.environ.get("EDGE_CLIENT_ID", DEFAULTS["client_id"])
-    client_secret = os.environ.get("EDGE_CLIENT_SECRET", DEFAULTS["client_secret"])
-    edge_url = os.environ.get("EDGE_URL", DEFAULTS["edge_url"]).rstrip("/")
 
     _hr("Imports — local SDK")
     from trustmodel import TrustModelClient
@@ -106,8 +107,8 @@ def main() -> int:
     print(f"  SDK source:    {_SRC}")
     print(f"  edge_url:      {edge_url}")
     print(f"  agent_id:      {agent_id}")
-    print(f"  client_id:     {client_id[:12]}…")
-    print(f"  client_secret: tmoa_…{client_secret[-6:]}")
+    print(f"  client_id:     {client_id[:8]}…")
+    print("  client_secret: (set; not printed)")
 
     _hr("Step 1 — Construct OAuth provider + Edge-mode client")
     auth = OAuthClientCredentials(
@@ -125,7 +126,6 @@ def main() -> int:
     # SDK would target aurora-gateway's /api/v1/guardrails/check shape
     # instead and 404 against an Edge sidecar.
     client = TrustModelClient(auth=auth, base_url=edge_url, edge_url=edge_url)
-    print(f"  _api_key:    {client._api_key}")
     print(f"  _auth:       {type(client._auth).__name__}")
     print(f"  edge_url:    {client.edge_url}")
     print(

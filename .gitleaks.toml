@@ -1,0 +1,44 @@
+# Secret-scanning rules for trustmodel-python-sdk (TRUS-2551).
+#
+# Used by the secrets-scan CI job (the control) and the gitleaks pre-commit
+# hook (a local guard). gitleaks loads this file automatically from the repo
+# root, and .gitleaksignore from the same place.
+#
+# The default rules stay on. The two rules below exist because the defaults
+# missed one of the three OAuth client secrets committed under examples/:
+# their generic-api-key rule is a heuristic, and these are TrustModel's own
+# formats, so they are matched exactly.
+#
+# No path allowlists. A path allowlist hides every future secret under that
+# path; reviewed false positives go in .gitleaksignore by fingerprint.
+
+title = "trustmodel-python-sdk"
+
+[extend]
+useDefault = true
+
+# OAuth client secret: "tmoa_" + secrets.token_urlsafe(40), i.e. 54 URL-safe
+# characters (aurora-gateway mcp_remote/models.py, _client_secret()).
+# No leading word boundary, so "_tmoa_..." and "=tmoa_..." still match.
+# The entropy floor passes low-entropy synthetic fixtures such as
+# "tmoa_" + "x" * 40, which tests and docs may use.
+[[rules]]
+id = "trustmodel-oauth-client-secret"
+description = "TrustModel OAuth client secret (tmoa_)"
+regex = '''tmoa_([A-Za-z0-9_-]{40,})'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["tmoa_"]
+
+# API key: tm-{env}-{key_id}_{secret}, key_id 8 hex and secret 32 hex
+# (aurora-gateway trustmodel_api_keys/models.py, generate_key(); env codes in
+# trustmodel_api_keys/constants.py, falling back to the first 4 characters).
+# Placeholders such as "tm-prod-xxx_yyy" or "tm-test-key" are not hex, so
+# they do not match.
+[[rules]]
+id = "trustmodel-api-key"
+description = "TrustModel API key (tm-{env}-{key_id}_{secret})"
+regex = '''tm-[a-z0-9]{2,8}-([0-9a-f]{8}_[0-9a-f]{32})'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["tm-"]
