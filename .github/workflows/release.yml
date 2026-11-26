@@ -167,9 +167,9 @@ jobs:
     - name: Test package metadata
       run: |
         python -c "
-        import pkg_resources
-        pkg = pkg_resources.get_distribution('trustmodel')
-        print(f'Package: {pkg.project_name} {pkg.version}')
+        from importlib.metadata import distribution
+        pkg = distribution('trustmodel')
+        print(f'Package: {pkg.metadata[\"Name\"]} {pkg.version}')
         "
 
   # Step 6: Create GitHub Release
