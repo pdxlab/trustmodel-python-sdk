@@ -23,8 +23,31 @@
 
 Evaluate AI models for safety, bias, and performance with a simple, intuitive interface.
 
+## Upgrading from 3.9
+
+**If you call `client.guardrails.decide()`, catch `EdgeRefusedError` wherever you catch `EdgeUnreachableError`.**
+
+- In 3.9, every Edge failure under `fail_mode="closed"` raised `EdgeUnreachableError`.
+- From 3.10, an Edge that answered raises `EdgeRefusedError` instead, in both fail modes. "Answered" means an HTTP error status, a redirect, or a 2xx without a valid decision.
+- `EdgeRefusedError` is not a subclass of `EdgeUnreachableError`. Code that catches only `EdgeUnreachableError` no longer catches it, so an agent loop written that way stops with an uncaught exception.
+- The SDK still never returns an allow in this case.
+
+```python
+from trustmodel import EdgeRefusedError, EdgeUnreachableError
+
+try:
+    decision = client.guardrails.decide(...)
+except (EdgeUnreachableError, EdgeRefusedError):
+    deny()  # do not run the tool call
+```
+
+Both exceptions subclass `TrustModelError`.
+
+`fail_mode="open"` now allows only on a network outage. An Edge that answers with an HTTP error, a host name that doesn't exist (NXDOMAIN), or a TLS failure no longer returns an allow. A temporary DNS failure (`EAI_AGAIN`) still counts as an outage. To check your deployment, see "`fail_mode` — what happens when both transports fail" under [Runtime Guardrails](#runtime-guardrails-v230).
+
 ## Table of Contents
 
+- [Upgrading from 3.9](#upgrading-from-39)
 - [Features](#features)
 - [Installation](#installation)
 - [Prerequisites](#prerequisites)
@@ -1683,7 +1706,7 @@ The SDK picks a transport at call time based on what's configured on the client:
 
 ### `fail_mode` — what happens when both transports fail
 
-`fail_mode="closed"` (the default) raises `EdgeUnreachableError`. Policy enforcement should fail safe: if the SDK can't reach a decision endpoint, the caller should treat that as deny and refuse to proceed with the tool call.
+When no decision endpoint can be reached, `fail_mode="closed"` (the default) raises `EdgeUnreachableError`. An Edge that answered without a usable decision (an HTTP error status, a redirect, or a malformed reply) raises `EdgeRefusedError` in both modes; the tables below list every case. Policy enforcement should fail safe: treat either exception as deny and refuse to proceed with the tool call.
 
 `fail_mode="open"` swaps the exception for a synthetic `Decision(verdict="allow", rule_id="fail_open", stale=True)`, with `source` naming the transport that failed. The `stale=True` flag makes it distinguishable from a real allow in any downstream audit. Set this only when availability outranks correctness.
 
@@ -1721,8 +1744,8 @@ from trustmodel import EdgeRefusedError, EdgeUnreachableError, TrustModelError
 try:
     decision = client.guardrails.decide(tool="email.send", args=proposed_args,
                                         agent_id="my-agent", policy_name="default")
-except EdgeRefusedError as e:      # Edge answered: e.status_code (None for a malformed reply)
-    raise PolicyDenial(f"guardrail refused (HTTP {e.status_code})")
+except EdgeRefusedError as e:      # Edge answered; e.status_code may be None (see below)
+    raise PolicyDenial(f"guardrail refused: {e}")
 except EdgeUnreachableError:       # nothing reachable, and fail_mode did not apply
     raise PolicyDenial("guardrail unavailable")
 except TrustModelError:            # configuration and OAuth errors
@@ -1730,6 +1753,8 @@ except TrustModelError:            # configuration and OAuth errors
 except Exception:                  # Aurora 4xx/429 surface as an internal transport error
     raise PolicyDenial("guardrail error")
 ```
+
+`EdgeRefusedError.status_code` is the HTTP status Edge answered with. It is `None` when there is no usable status: a malformed 2xx reply, an error status that the client's retry adapter consumed and the SDK could not recover, or a refused OAuth token request. The exception message always says which (for example `Edge refused the decision (HTTP 401) and no Aurora fallback is configured`).
 
 Edge and Aurora transport error messages never include a server reply body, a URL or a host name: they name the HTTP status, or the exception class and error code (for example `ConnectionRefusedError [ECONNREFUSED]`). Up to 200 bytes of the reply body are on `e.last_error.response_text` for debugging; treat that as server output and avoid logging it where it could contain request values. OAuth token errors are reported as before.
 

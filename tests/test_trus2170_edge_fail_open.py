@@ -47,7 +47,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from unittest.mock import PropertyMock, patch
 
 import pytest
@@ -71,6 +71,29 @@ SYNTHETIC_KEY = "tm-synthetic-key_000000"
 MARKER = "SYNTHETIC-SERVER-TEXT-7f3a"
 
 # ── loopback stub server ──────────────────────────────────────────────
+
+# Ports the closed_port fixture has handed out. closed_port releases its port
+# before the test runs, so a Stub started after it could be given the same port
+# by the OS. The "refused" Edge would then be a live server at Aurora's origin,
+# and the SDK correctly drops the Aurora fallback for a same-origin edge_url.
+# Seen on CI on 23 Nov: Edge 503 -> EdgeRefusedError where the test expected
+# EdgeUnreachableError. A Stub started before closed_port can't collide, because
+# its port is still bound.
+_CLOSED_PORTS: Set[int] = set()
+
+
+def _bind_stub_server(handler: Any, server_cls: Any = ThreadingHTTPServer) -> Any:
+    """Bind a loopback server on a port closed_port has not handed out."""
+    rejected = []
+    try:
+        while True:
+            server = server_cls(("127.0.0.1", 0), handler)
+            if int(server.server_address[1]) not in _CLOSED_PORTS:
+                return server
+            rejected.append(server)  # keep it bound so the next bind gets another port
+    finally:
+        for server in rejected:
+            server.server_close()
 
 
 class Stub:
@@ -147,7 +170,7 @@ class Stub:
             def log_message(self, *args: Any) -> None:
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = _bind_stub_server(Handler)
         self.server.daemon_threads = True
         # A short poll interval: shutdown() waits up to one interval (default 0.5 s).
         self._thread = threading.Thread(
@@ -219,13 +242,39 @@ def aurora():
 
 
 @pytest.fixture
-def closed_port() -> int:
-    """A loopback port with nothing listening: connecting is refused."""
+def closed_port():
+    """A loopback port with nothing listening: connecting is refused.
+
+    The socket is closed rather than held: on macOS, connecting to a bound port
+    that isn't listening times out instead of being refused. Stubs skip the
+    port instead (see _CLOSED_PORTS).
+    """
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     port = int(sock.getsockname()[1])
     sock.close()
-    return port
+    _CLOSED_PORTS.add(port)
+    yield port
+    _CLOSED_PORTS.discard(port)
+
+
+class TestStubNeverTakesTheClosedPort:
+    """Regression for the CI flake of 23 Nov (see _CLOSED_PORTS)."""
+
+    def test_a_port_handed_out_by_closed_port_is_skipped(self, closed_port):
+        ports = iter([closed_port, closed_port, 1])
+        closed = []
+
+        class FakeServer:
+            def __init__(self, address: Any, handler: Any) -> None:
+                self.server_address = (address[0], next(ports))
+
+            def server_close(self) -> None:
+                closed.append(self.server_address[1])
+
+        server = _bind_stub_server(object, server_cls=FakeServer)
+        assert server.server_address[1] == 1
+        assert closed == [closed_port, closed_port]  # rejected binds are released
 
 
 # ── helpers ───────────────────────────────────────────────────────────
