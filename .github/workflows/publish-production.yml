@@ -31,7 +31,7 @@ jobs:
 
   verify-testpypi:
     name: Verify TestPyPI Package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Python 3.9 has no build for ubuntu-latest (26.04); TRUS-2170
     needs: verify-release
 
     steps:
@@ -54,7 +54,7 @@ jobs:
 
   publish-prod:
     name: Publish to PyPI (Production)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Python 3.9 has no build for ubuntu-latest (26.04); TRUS-2170
     needs: verify-testpypi
     environment:
       name: pypi
@@ -88,7 +88,7 @@ jobs:
 
   integration-test-prod:
     name: Integration Test (Production)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Python 3.9 has no build for ubuntu-latest (26.04); TRUS-2170
     needs: publish-prod
 
     steps:

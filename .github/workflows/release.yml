@@ -75,7 +75,7 @@ jobs:
   # Step 3: Build the package
   build:
     name: Build package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Python 3.9 has no build for ubuntu-latest (26.04); TRUS-2170
     needs: [lint, test]
 
     steps:
@@ -129,7 +129,7 @@ jobs:
   # Step 5: Integration test from TestPyPI
   integration-test:
     name: Integration test from TestPyPI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Python 3.9 has no build for ubuntu-latest (26.04); TRUS-2170
     needs: publish-test
 
     steps:
