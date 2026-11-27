@@ -17,7 +17,7 @@ from pathlib import Path
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / "workflows"
-TAG_REF = "v${{ inputs.version }}"
+VERIFIED_COMMIT = "${{ needs.verify-release.outputs.commit }}"
 WRITERS = {"create-release", "update-release"}
 
 
@@ -43,6 +43,13 @@ def violations(rel_path, pub_path):
     if any("extra-index-url" in t for t in raw.values()):
         v.append("P1 --extra-index-url present")
 
+    # P3: a wheel downloaded from TestPyPI is installed with PyPI as the only
+    # index, in the workflow steps and in the release-notes text alike.
+    for name, text in raw.items():
+        for line in text.splitlines():
+            if re.search(r"pip install .*(testpypi-dist|trustmodel-testpypi)/", line) and "--index-url https://pypi.org/simple/" not in line:
+                v.append(f"P3 {name}: wheel installed without --index-url PyPI: {line.strip()[:80]}")
+
     for name, wf in both:
         # P4: read-only by default.
         if wf.get("permissions") != {"contents": "read"}:
@@ -59,9 +66,6 @@ def violations(rel_path, pub_path):
                     # P2: TestPyPI only ever supplies trustmodel itself.
                     if "test.pypi.org" in line and "pip " in line and not ("pip download" in line and "--no-deps" in line):
                         v.append(f"P2 {name}/{jn}: TestPyPI used without 'pip download --no-deps'")
-                    # P3: the downloaded wheel's dependencies come from PyPI only.
-                    if re.search(r"pip install .*testpypi-dist/", line) and "--index-url https://pypi.org/simple/" not in line:
-                        v.append(f"P3 {name}/{jn}: wheel installed without --index-url PyPI")
             # P11: each token is used by exactly one job.
             text = yaml.safe_dump(job)
             if "PYPI_API_TOKEN" in text and (name, jn) not in {("release.yml", "publish-test"), ("publish-production.yml", "publish-prod")}:
@@ -82,6 +86,8 @@ def violations(rel_path, pub_path):
         v.append("P10 release.yml: no tag-on-main check")
     if "tag-on-main" not in (jobs_r["build"].get("needs") or []):
         v.append("P10 release.yml: build does not need tag-on-main")
+    if "${GITHUB_SHA}^{commit}" not in yaml.safe_dump(jobs_r.get("tag-on-main", {})):
+        v.append("P12 release.yml: tag-on-main does not check GITHUB_SHA, the commit this run builds")
     if "merge-base --is-ancestor" not in yaml.safe_dump(jobs_p["verify-release"]):
         v.append("P10 publish-production.yml: verify-release has no tag-on-main check")
 
@@ -96,8 +102,13 @@ def violations(rel_path, pub_path):
         v.append("P6 publish-production.yml: no verify-assets job")
     else:
         co = next((s for s in _steps(va) if "actions/checkout" in str(s.get("uses", ""))), None)
-        if co is None or (co.get("with") or {}).get("ref") != TAG_REF:
-            v.append("P9 verify-assets does not check out the validated tag")
+        if co is None or (co.get("with") or {}).get("ref") != VERIFIED_COMMIT:
+            v.append("P9 verify-assets does not check out the commit verify-release checked")
+        if "verify-release" not in (va.get("needs") or []):
+            v.append("P9 verify-assets does not need verify-release")
+        if "commit" not in (jobs_p["verify-release"].get("outputs") or {}):
+            v.append("P9 verify-release does not output the verified commit")
+        before(va, "Check the tag still points to the verified commit", "actions/checkout", "P9 verify-assets")
         before(va, "gh release download", "verify_testpypi_digests.py", "P6 verify-assets")
         before(va, "verify_testpypi_digests.py", "actions/upload-artifact", "P6 verify-assets")
         if "environment" in va or "secrets." in yaml.safe_dump(va):
@@ -138,18 +149,47 @@ def tag_check_failures(rel_path, pub_path):
         subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "unreviewed"], check=True)
         subprocess.run(git + ["tag", "-a", "v1.0.0", "-m", "t", on_main], check=True)
         subprocess.run(git + ["tag", "-a", "v9.0.0", "-m", "t", "HEAD"], check=True)
-        for version, want_ok in (("1.0.0", True), ("9.0.0", False)):
-            env = dict(os.environ, GITHUB_REF=f"refs/tags/v{version}", GITHUB_REF_NAME=f"v{version}", VERSION=version)
+        off_main = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        for version, sha, want_ok in (("1.0.0", on_main, True), ("9.0.0", off_main, False)):
             for name, block in (("release.yml/tag-on-main", release_step), ("publish-production.yml/verify-release", publish_step)):
+                out = Path(tmp) / f".github_output_{version}_{name.split('/')[0]}"
+                out.write_text("")
+                env = dict(os.environ, GITHUB_SHA=sha, GITHUB_REF=f"refs/tags/v{version}", GITHUB_REF_NAME=f"v{version}", VERSION=version, GITHUB_OUTPUT=str(out))
                 ok = subprocess.run(["bash", "-e", "-c", block], cwd=tmp, env=env, capture_output=True).returncode == 0
                 if ok != want_ok:
                     problems.append(f"P10 {name}: tag v{version} ({'on' if want_ok else 'off'} main) {'passed' if ok else 'failed'}")
+                # P9: verify-release hands later jobs the commit it checked.
+                if name.startswith("publish") and want_ok and f"commit={sha}" not in out.read_text().splitlines():
+                    problems.append(f"P9 publish-production.yml/verify-release: did not output commit={sha[:12]}")
+    return problems
+
+
+def tag_moved_check_failures(pub_path):
+    """Run verify-assets' 'tag still points' step with a stand-in gh that reports a given commit."""
+    pub = yaml.safe_load(Path(pub_path).read_text())
+    block = _run_block(pub["jobs"]["verify-assets"], "Check the tag still points to the verified commit")
+    a, b = "a" * 40, "b" * 40
+    problems = []
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = Path(tmp) / "gh"
+        stub.write_text('#!/usr/bin/env bash\necho "$STUB_TAG_COMMIT"\n')
+        stub.chmod(0o755)
+        for now, verified, want_ok, label in ((a, a, True, "tag unchanged"), (b, a, False, "tag moved"), (a, "", False, "no verified commit")):
+            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", STUB_TAG_COMMIT=now, VERIFIED=verified,
+                       VERSION="1.0.0", GITHUB_REPOSITORY="o/r", GH_TOKEN="x")
+            ok = subprocess.run(["bash", "-e", "-c", block], env=env, capture_output=True).returncode == 0
+            if ok != want_ok:
+                problems.append(f"P9 verify-assets 'tag still points': {label} {'passed' if ok else 'failed'}")
     return problems
 
 
 class ReleaseWorkflowPolicy(unittest.TestCase):
     def test_release_workflows_keep_trus_2639_protections(self):
         found = violations(WORKFLOWS / "release.yml", WORKFLOWS / "publish-production.yml")
+        self.assertEqual(found, [], "\n" + "\n".join(found))
+
+    def test_tag_moved_after_verify_release_is_caught(self):
+        found = tag_moved_check_failures(WORKFLOWS / "publish-production.yml")
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_tag_on_main_checks_pass_on_main_and_fail_off_main(self):
@@ -162,7 +202,7 @@ if __name__ == "__main__":
         found = violations(sys.argv[1], sys.argv[2])
         if not found:
             try:
-                found = tag_check_failures(sys.argv[1], sys.argv[2])
+                found = tag_check_failures(sys.argv[1], sys.argv[2]) + tag_moved_check_failures(sys.argv[2])
             except (StopIteration, KeyError) as e:
                 found = [f"P10 tag-on-main step missing: {e!r}"]
         print("\n".join(found) or "ok")

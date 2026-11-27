@@ -89,7 +89,9 @@ jobs:
 
     - name: Check the tagged commit is on main
       run: |
-        commit=$(git rev-parse "${GITHUB_REF}^{commit}")
+        # GITHUB_SHA is the commit every job in this run checks out; the tag
+        # name could be moved after the push.
+        commit=$(git rev-parse "${GITHUB_SHA}^{commit}")
         if ! git merge-base --is-ancestor "$commit" origin/main; then
           echo "::error::${GITHUB_REF_NAME} points to $commit, which is not on main. Release only reviewed commits."
           exit 1
@@ -255,7 +257,7 @@ jobs:
           Only `trustmodel` comes from TestPyPI. Its dependencies come from PyPI.
           ```bash
           pip download --no-deps --index-url https://test.pypi.org/simple/ trustmodel==${{ steps.version.outputs.version }} -d trustmodel-testpypi
-          pip install trustmodel-testpypi/trustmodel-${{ steps.version.outputs.version }}-py3-none-any.whl
+          pip install --index-url https://pypi.org/simple/ trustmodel-testpypi/trustmodel-${{ steps.version.outputs.version }}-py3-none-any.whl
           ```
 
           ### 🔗 Links
