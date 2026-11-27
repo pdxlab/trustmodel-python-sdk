@@ -5,9 +5,11 @@ on:
     tags:
       - 'v*.*.*'  # Triggers on version tags like v1.0.0, v0.2.1, etc.
 
+# TRUS-2639: read-only by default. Only create-release can write, and no job can
+# mint an OIDC token (neither index uses trusted publishing yet). The
+# integration test installs packages, so it must not hold either permission.
 permissions:
-  contents: write  # Required for creating GitHub releases
-  id-token: write  # Required for trusted publishing to PyPI
+  contents: read
 
 jobs:
   # Step 1: Lint and type check (single Python version for consistency)
@@ -72,11 +74,35 @@ jobs:
         file: ./coverage.xml
         fail_ci_if_error: false
 
+  # TRUS-2639: release only reviewed code. main requires a reviewed PR; a tag
+  # on any other commit (e.g. an unmerged branch) stops here, before TestPyPI.
+  tag-on-main:
+    name: Tag is on main
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Check the tagged commit is on main
+      run: |
+        # GITHUB_SHA is the commit every job in this run checks out; the tag
+        # name could be moved after the push.
+        commit=$(git rev-parse "${GITHUB_SHA}^{commit}")
+        if ! git merge-base --is-ancestor "$commit" origin/main; then
+          echo "::error::${GITHUB_REF_NAME} points to $commit, which is not on main. Release only reviewed commits."
+          exit 1
+        fi
+        echo "${GITHUB_REF_NAME} -> $commit is on main"
+
   # Step 3: Build the package
   build:
     name: Build package
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    needs: [lint, test, tag-on-main]
 
     steps:
     - name: Checkout code
@@ -133,6 +159,11 @@ jobs:
     needs: publish-test
 
     steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
     - name: Set up Python
       uses: actions/setup-python@v4
       with:
@@ -142,12 +173,32 @@ jobs:
       id: version
       run: echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
 
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: dist
+        path: dist/
+
     - name: Wait for TestPyPI propagation
       run: sleep 180  # Wait 3 minutes for package to be available (TestPyPI can be slow)
 
+    # TRUS-2639: publish-test uses skip-existing, so on a re-run TestPyPI may
+    # still hold an earlier upload. What is tested here and released below
+    # must be the bytes this run built.
+    - name: Check TestPyPI serves the files this run built
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: python .github/scripts/verify_testpypi_digests.py "$VERSION" dist/
+
+    # TRUS-2639: only trustmodel comes from TestPyPI. Its dependencies come
+    # from PyPI alone. With TestPyPI as an index, pip would take any
+    # higher-versioned dependency anyone uploaded there.
     - name: Install from TestPyPI
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
       run: |
-        pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ trustmodel==${{ steps.version.outputs.version }}
+        pip download --no-deps --only-binary=:all: --index-url https://test.pypi.org/simple/ "trustmodel==$VERSION" -d testpypi-dist
+        pip install --index-url https://pypi.org/simple/ "testpypi-dist/trustmodel-$VERSION-py3-none-any.whl"
 
     - name: Test basic import
       run: |
@@ -177,10 +228,14 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     needs: integration-test
+    permissions:
+      contents: write  # create the GitHub release and attach dist/*
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Extract version from tag
       id: version
@@ -192,6 +247,19 @@ jobs:
         name: dist
         path: dist/
 
+    # TRUS-2639: the release is created by tag name. Fail if the tag no longer
+    # points to the commit this run checked (tag-on-main) and built.
+    - name: Check the tag still points to the built commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        built=$(git rev-parse "${GITHUB_SHA}^{commit}")
+        now=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+        if [[ "$now" != "$built" ]]; then
+          echo "::error::$GITHUB_REF_NAME now points to '$now', not the built commit '$built'"
+          exit 1
+        fi
+
     - name: Create Release
       uses: softprops/action-gh-release@v1
       with:
@@ -201,8 +269,10 @@ jobs:
           ## TrustModel Python SDK v${{ steps.version.outputs.version }}
 
           ### 📦 Installation from TestPyPI
+          Only `trustmodel` comes from TestPyPI. Its dependencies come from PyPI.
           ```bash
-          pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ trustmodel==${{ steps.version.outputs.version }}
+          pip download --no-deps --index-url https://test.pypi.org/simple/ trustmodel==${{ steps.version.outputs.version }} -d trustmodel-testpypi
+          pip install --index-url https://pypi.org/simple/ trustmodel-testpypi/trustmodel-${{ steps.version.outputs.version }}-py3-none-any.whl
           ```
 
           ### 🔗 Links

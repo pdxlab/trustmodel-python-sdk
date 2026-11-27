@@ -8,8 +8,9 @@ on:
         required: true
         type: string
 
+# TRUS-2639: read-only by default. Only update-release can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify-release:
@@ -17,17 +18,47 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: v${{ inputs.version }}
+      # The commit checked below. Later jobs use this, not the tag name, so a
+      # tag moved mid-run cannot swap in unchecked code (TRUS-2639).
+      commit: ${{ steps.on-main.outputs.commit }}
 
     steps:
+    # Every later job needs this one, and the input is interpolated into
+    # shell below, so reject anything but X.Y.Z first.
+    - name: Validate version input
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::version must be X.Y.Z, got '$VERSION'"
+          exit 1
+        fi
+
     - name: Checkout code
       uses: actions/checkout@v4
       with:
         ref: v${{ inputs.version }}
+        fetch-depth: 0
+        persist-credentials: false
 
     - name: Verify tag exists
       run: |
         echo "Verified tag v${{ inputs.version }} exists"
         git show-ref --tags v${{ inputs.version }}
+
+    # TRUS-2639: publish only reviewed code (same check as release.yml).
+    - name: Check the tagged commit is on main
+      id: on-main
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        commit=$(git rev-parse "v$VERSION^{commit}")
+        if ! git merge-base --is-ancestor "$commit" origin/main; then
+          echo "::error::v$VERSION points to $commit, which is not on main"
+          exit 1
+        fi
+        echo "v$VERSION -> $commit is on main"
+        echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
   verify-testpypi:
     name: Verify TestPyPI Package
@@ -40,9 +71,14 @@ jobs:
       with:
         python-version: "3.12"
 
+    # TRUS-2639: only trustmodel comes from TestPyPI; its dependencies come
+    # from PyPI alone (see release.yml, integration-test).
     - name: Install from TestPyPI
+      env:
+        VERSION: ${{ inputs.version }}
       run: |
-        pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ trustmodel==${{ inputs.version }}
+        pip download --no-deps --only-binary=:all: --index-url https://test.pypi.org/simple/ "trustmodel==$VERSION" -d testpypi-dist
+        pip install --index-url https://pypi.org/simple/ "testpypi-dist/trustmodel-$VERSION-py3-none-any.whl"
 
     - name: Verify package
       run: |
@@ -52,32 +88,76 @@ jobs:
         assert trustmodel.__version__ == '${{ inputs.version }}', 'Version mismatch!'
         "
 
-  publish-prod:
-    name: Publish to PyPI (Production)
+  # TRUS-2639: publish the files the tag run built, tested on TestPyPI and
+  # attached to the GitHub release, not a fresh build of the tag. They are
+  # checked here, in a job with no secrets and with the verifier taken from
+  # the commit verify-release checked, so that no repository code runs in publish-prod, the
+  # job that holds the PyPI token.
+  verify-assets:
+    name: Verify release files
     runs-on: ubuntu-latest
-    needs: verify-testpypi
-    environment:
-      name: pypi
-      url: https://pypi.org/project/trustmodel/
+    needs: [verify-release, verify-testpypi]
 
     steps:
+    - name: Check the tag still points to the verified commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        VERIFIED: ${{ needs.verify-release.outputs.commit }}
+      run: |
+        now=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+        if [[ -z "$VERIFIED" || "$now" != "$VERIFIED" ]]; then
+          echo "::error::v$VERSION now points to '$now', not the verified commit '$VERIFIED'"
+          exit 1
+        fi
+
     - name: Checkout code
       uses: actions/checkout@v4
       with:
-        ref: v${{ inputs.version }}
+        ref: ${{ needs.verify-release.outputs.commit }}
+        persist-credentials: false
 
     - name: Set up Python
       uses: actions/setup-python@v4
       with:
         python-version: "3.12"
 
-    - name: Install build tools
+    - name: Download the release files
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
       run: |
-        python -m pip install --upgrade pip
-        pip install build
+        gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "trustmodel-$VERSION*" --dir dist
+        ls -l dist
 
-    - name: Build package
-      run: python -m build
+    - name: Check they are the files tested on TestPyPI
+      env:
+        VERSION: ${{ inputs.version }}
+      run: python .github/scripts/verify_testpypi_digests.py "$VERSION" dist/
+
+    - name: Hand the verified files to publish-prod
+      uses: actions/upload-artifact@v4
+      with:
+        name: verified-dist
+        path: dist/
+        if-no-files-found: error
+        retention-days: 1
+
+  publish-prod:
+    name: Publish to PyPI (Production)
+    runs-on: ubuntu-latest
+    needs: verify-assets
+    environment:
+      name: pypi
+      url: https://pypi.org/project/trustmodel/
+
+    # No checkout and no run steps: this job holds PYPI_API_TOKEN.
+    steps:
+    - name: Download the verified files
+      uses: actions/download-artifact@v4
+      with:
+        name: verified-dist
+        path: dist/
 
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@release/v1
@@ -121,11 +201,28 @@ jobs:
   update-release:
     name: Update GitHub Release
     runs-on: ubuntu-latest
-    needs: integration-test-prod
+    needs: [verify-release, integration-test-prod]
+    permissions:
+      contents: write  # rewrite the GitHub release body
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    # TRUS-2639: the release is updated by tag name (same check as verify-assets).
+    - name: Check the tag still points to the verified commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        VERIFIED: ${{ needs.verify-release.outputs.commit }}
+      run: |
+        now=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+        if [[ -z "$VERIFIED" || "$now" != "$VERIFIED" ]]; then
+          echo "::error::v$VERSION now points to '$now', not the verified commit '$VERIFIED'"
+          exit 1
+        fi
 
     - name: Update Release
       uses: softprops/action-gh-release@v1
