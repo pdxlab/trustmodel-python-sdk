@@ -18,6 +18,28 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / "workflows"
 VERIFIED_COMMIT = "${{ needs.verify-release.outputs.commit }}"
+RELEASE_TAG_FILTER = "v[0-9]+.[0-9]+.[0-9]+"
+SHA_PIN = re.compile(r"[^@\s]+@[0-9a-f]{40}")
+
+
+def github_filter_matches(pattern, ref_name):
+    """Match a ref name against a GitHub Actions filter pattern.
+
+    Covers the subset the release trigger uses: '*' (any run of characters except
+    '/'), '+' (one or more of the previous character or class), '[...]' classes,
+    and literal characters (including '.').
+    """
+    rx, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "[":
+            j = pattern.index("]", i)
+            rx += pattern[i:j + 1]
+            i = j + 1
+            continue
+        rx += {"*": "[^/]*", "+": "+"}.get(c, re.escape(c))
+        i += 1
+    return re.fullmatch(rx, ref_name) is not None
 WRITERS = {"create-release", "update-release"}
 
 
@@ -42,6 +64,32 @@ def violations(rel_path, pub_path):
     # P1: no install that mixes TestPyPI and PyPI, including the release-notes text.
     if any("extra-index-url" in t for t in raw.values()):
         v.append("P1 --extra-index-url present")
+
+    # P14: release.yml starts only for plain X.Y.Z tags, the only versions the
+    # verifier and publish-production accept.
+    trigger = rel.get("on", rel.get(True)) or {}
+    tags = ((trigger.get("push") or {}).get("tags")) or []
+    if tags != [RELEASE_TAG_FILTER]:
+        v.append(f"P14 release.yml: tag trigger is {tags}, not ['{RELEASE_TAG_FILTER}']")
+    for ref, want in (("v3.10.0", True), ("v10.2.33", True), ("v3.11.0rc1", False), ("vtest-ruleset", False),
+                      ("v3.10", False), ("v3.10.0.1", False), ("3.10.0", False)):
+        if any(github_filter_matches(t, ref) for t in tags) != want:
+            v.append(f"P14 release.yml: tag {ref} {'does not start' if want else 'starts'} a release")
+
+    # P15: two production publishes of one version never overlap.
+    if pub.get("concurrency") != {"group": "publish-production-${{ inputs.version }}", "cancel-in-progress": False}:
+        v.append(f"P15 publish-production.yml: concurrency is {pub.get('concurrency')}")
+
+    for name, wf in both:
+        for jn, job in wf["jobs"].items():
+            for step in _steps(job):
+                uses = str(step.get("uses", "") or "")
+                # P16: actions are pinned to a full commit SHA (the version is in a comment).
+                if uses and not uses.startswith("./") and not SHA_PIN.fullmatch(uses):
+                    v.append(f"P16 {name}/{jn}: {uses} is not pinned to a commit SHA")
+                # P17: no checkout leaves the job token in .git/config.
+                if "actions/checkout" in uses and (step.get("with") or {}).get("persist-credentials") is not False:
+                    v.append(f"P17 {name}/{jn}: checkout without persist-credentials: false")
 
     # P3: a wheel downloaded from TestPyPI is installed with PyPI as the only
     # index, in the workflow steps and in the release-notes text alike.

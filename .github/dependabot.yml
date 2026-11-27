@@ -1,0 +1,18 @@
+# TRUS-2639: the release workflows pin every action to a full commit SHA, with
+# the version in a trailing comment. Dependabot proposes updates to those pins,
+# so security fixes in an action still arrive, as a reviewed PR.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    # Majors (e.g. checkout v4 -> v5) change behaviour; upgrade those by hand.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "chore(deps)"
