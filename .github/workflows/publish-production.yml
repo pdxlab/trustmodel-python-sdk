@@ -201,13 +201,28 @@ jobs:
   update-release:
     name: Update GitHub Release
     runs-on: ubuntu-latest
-    needs: integration-test-prod
+    needs: [verify-release, integration-test-prod]
     permissions:
       contents: write  # rewrite the GitHub release body
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    # TRUS-2639: the release is updated by tag name (same check as verify-assets).
+    - name: Check the tag still points to the verified commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        VERIFIED: ${{ needs.verify-release.outputs.commit }}
+      run: |
+        now=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+        if [[ -z "$VERIFIED" || "$now" != "$VERIFIED" ]]; then
+          echo "::error::v$VERSION now points to '$now', not the verified commit '$VERIFIED'"
+          exit 1
+        fi
 
     - name: Update Release
       uses: softprops/action-gh-release@v1

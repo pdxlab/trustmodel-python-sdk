@@ -121,6 +121,12 @@ def violations(rel_path, pub_path):
     if any(s.get("run") for s in _steps(pp)):
         v.append("P9 publish-prod has run steps")
     before(pp, "actions/download-artifact", "pypa/gh-action-pypi-publish", "P6 publish-prod")
+    # P13: a job that creates or edits the release by tag name first checks the tag has not moved.
+    for job, step, tag in ((jobs_r["create-release"], "Check the tag still points to the built commit", "P13 create-release"),
+                           (jobs_p["update-release"], "Check the tag still points to the verified commit", "P13 update-release")):
+        before(job, step, "softprops/action-gh-release", tag)
+    if "verify-release" not in (jobs_p["update-release"].get("needs") or []):
+        v.append("P13 update-release does not need verify-release")
     if "python -m build" in raw["publish-production.yml"]:
         v.append("P6 publish-production.yml rebuilds instead of publishing the tested files")
     return v
@@ -164,22 +170,43 @@ def tag_check_failures(rel_path, pub_path):
     return problems
 
 
-def tag_moved_check_failures(pub_path):
-    """Run verify-assets' 'tag still points' step with a stand-in gh that reports a given commit."""
-    pub = yaml.safe_load(Path(pub_path).read_text())
-    block = _run_block(pub["jobs"]["verify-assets"], "Check the tag still points to the verified commit")
-    a, b = "a" * 40, "b" * 40
+def tag_moved_check_failures(rel_path, pub_path):
+    """Run every 'tag still points' step with a stand-in gh that reports a given commit.
+
+    Each must pass when the tag is unchanged and fail when it has moved.
+    """
+    rel, pub = yaml.safe_load(Path(rel_path).read_text()), yaml.safe_load(Path(pub_path).read_text())
+    verified_steps = [
+        ("P9 verify-assets", _run_block(pub["jobs"]["verify-assets"], "Check the tag still points to the verified commit")),
+        ("P13 update-release", _run_block(pub["jobs"]["update-release"], "Check the tag still points to the verified commit")),
+    ]
+    built_step = _run_block(rel["jobs"]["create-release"], "Check the tag still points to the built commit")
+    b = "b" * 40
     problems = []
     with tempfile.TemporaryDirectory() as tmp:
-        stub = Path(tmp) / "gh"
+        stub = Path(tmp) / "bin" / "gh"
+        stub.parent.mkdir()
         stub.write_text('#!/usr/bin/env bash\necho "$STUB_TAG_COMMIT"\n')
         stub.chmod(0o755)
-        for now, verified, want_ok, label in ((a, a, True, "tag unchanged"), (b, a, False, "tag moved"), (a, "", False, "no verified commit")):
-            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", STUB_TAG_COMMIT=now, VERIFIED=verified,
-                       VERSION="1.0.0", GITHUB_REPOSITORY="o/r", GH_TOKEN="x")
-            ok = subprocess.run(["bash", "-e", "-c", block], env=env, capture_output=True).returncode == 0
+        repo = Path(tmp) / "repo"
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "built"], check=True)
+        a = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        base = dict(os.environ, PATH=f"{stub.parent}:{os.environ['PATH']}", VERSION="1.0.0", GITHUB_REPOSITORY="o/r",
+                    GH_TOKEN="x", GITHUB_REF_NAME="v1.0.0", GITHUB_SHA=a)
+        cases = [(label, block, now, verified, want_ok)
+                 for label, block in verified_steps
+                 for now, verified, want_ok in ((a, a, True), (b, a, False), (a, "", False))]
+        cases += [("P13 create-release", built_step, a, None, True), ("P13 create-release", built_step, b, None, False)]
+        for label, block, now, verified, want_ok in cases:
+            env = dict(base, STUB_TAG_COMMIT=now)
+            if verified is not None:
+                env["VERIFIED"] = verified
+            ok = subprocess.run(["bash", "-e", "-c", block], cwd=repo, env=env, capture_output=True).returncode == 0
             if ok != want_ok:
-                problems.append(f"P9 verify-assets 'tag still points': {label} {'passed' if ok else 'failed'}")
+                what = "tag unchanged" if now == a and verified != "" else ("tag moved" if now == b else "no verified commit")
+                problems.append(f"{label} 'tag still points': {what} {'passed' if ok else 'failed'}")
     return problems
 
 
@@ -189,7 +216,7 @@ class ReleaseWorkflowPolicy(unittest.TestCase):
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_tag_moved_after_verify_release_is_caught(self):
-        found = tag_moved_check_failures(WORKFLOWS / "publish-production.yml")
+        found = tag_moved_check_failures(WORKFLOWS / "release.yml", WORKFLOWS / "publish-production.yml")
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_tag_on_main_checks_pass_on_main_and_fail_off_main(self):
@@ -202,7 +229,7 @@ if __name__ == "__main__":
         found = violations(sys.argv[1], sys.argv[2])
         if not found:
             try:
-                found = tag_check_failures(sys.argv[1], sys.argv[2]) + tag_moved_check_failures(sys.argv[2])
+                found = tag_check_failures(sys.argv[1], sys.argv[2]) + tag_moved_check_failures(sys.argv[1], sys.argv[2])
             except (StopIteration, KeyError) as e:
                 found = [f"P10 tag-on-main step missing: {e!r}"]
         print("\n".join(found) or "ok")

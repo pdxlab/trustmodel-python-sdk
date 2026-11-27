@@ -234,6 +234,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Extract version from tag
       id: version
@@ -244,6 +246,19 @@ jobs:
       with:
         name: dist
         path: dist/
+
+    # TRUS-2639: the release is created by tag name. Fail if the tag no longer
+    # points to the commit this run checked (tag-on-main) and built.
+    - name: Check the tag still points to the built commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        built=$(git rev-parse "${GITHUB_SHA}^{commit}")
+        now=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+        if [[ "$now" != "$built" ]]; then
+          echo "::error::$GITHUB_REF_NAME now points to '$now', not the built commit '$built'"
+          exit 1
+        fi
 
     - name: Create Release
       uses: softprops/action-gh-release@v1
