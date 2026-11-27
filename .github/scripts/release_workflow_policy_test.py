@@ -1,0 +1,170 @@
+"""Release-workflow invariants (TRUS-2639). Fails if a protection is undone.
+
+Checks release.yml and publish-production.yml as data, and runs the two
+tag-on-main steps against a throwaway git repo (needs git and bash).
+Run: python .github/scripts/release_workflow_policy_test.py   (needs PyYAML)
+     python .github/scripts/release_workflow_policy_test.py REL.yml PUB.yml   (check other files)
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parent.parent / "workflows"
+TAG_REF = "v${{ inputs.version }}"
+WRITERS = {"create-release", "update-release"}
+
+
+def _steps(job):
+    return job.get("steps", []) or []
+
+
+def _text(step):
+    return " ".join(str(step.get(k, "") or "") for k in ("name", "uses", "run"))
+
+
+def _index(job, needle):
+    return next((i for i, s in enumerate(_steps(job)) if needle in _text(s)), None)
+
+
+def violations(rel_path, pub_path):
+    v = []
+    raw = {"release.yml": Path(rel_path).read_text(), "publish-production.yml": Path(pub_path).read_text()}
+    rel, pub = yaml.safe_load(raw["release.yml"]), yaml.safe_load(raw["publish-production.yml"])
+    both = (("release.yml", rel), ("publish-production.yml", pub))
+
+    # P1: no install that mixes TestPyPI and PyPI, including the release-notes text.
+    if any("extra-index-url" in t for t in raw.values()):
+        v.append("P1 --extra-index-url present")
+
+    for name, wf in both:
+        # P4: read-only by default.
+        if wf.get("permissions") != {"contents": "read"}:
+            v.append(f"P4 {name}: workflow permissions are {wf.get('permissions')}")
+        for jn, job in wf["jobs"].items():
+            perms = job.get("permissions") or {}
+            # P5: no OIDC token anywhere; write only where a release is written.
+            if "id-token" in perms:
+                v.append(f"P5 {name}/{jn}: id-token")
+            if perms.get("contents") == "write" and jn not in WRITERS:
+                v.append(f"P5 {name}/{jn}: contents: write")
+            for step in _steps(job):
+                for line in str(step.get("run", "") or "").splitlines():
+                    # P2: TestPyPI only ever supplies trustmodel itself.
+                    if "test.pypi.org" in line and "pip " in line and not ("pip download" in line and "--no-deps" in line):
+                        v.append(f"P2 {name}/{jn}: TestPyPI used without 'pip download --no-deps'")
+                    # P3: the downloaded wheel's dependencies come from PyPI only.
+                    if re.search(r"pip install .*testpypi-dist/", line) and "--index-url https://pypi.org/simple/" not in line:
+                        v.append(f"P3 {name}/{jn}: wheel installed without --index-url PyPI")
+            # P11: each token is used by exactly one job.
+            text = yaml.safe_dump(job)
+            if "PYPI_API_TOKEN" in text and (name, jn) not in {("release.yml", "publish-test"), ("publish-production.yml", "publish-prod")}:
+                v.append(f"P11 {name}/{jn}: uses a PyPI token")
+
+    def before(job, first, then, tag):
+        i, k = _index(job, first), _index(job, then)
+        if i is None or k is None or i > k:
+            v.append(f"{tag}: '{first}' must run before '{then}'")
+
+    jobs_r, jobs_p = rel["jobs"], pub["jobs"]
+
+    # P7: release run checks TestPyPI holds this run's build before installing it.
+    before(jobs_r["integration-test"], "verify_testpypi_digests.py", "pip install", "P7 integration-test")
+
+    # P10: only commits on main are released or published.
+    if "tag-on-main" not in jobs_r or "merge-base --is-ancestor" not in yaml.safe_dump(jobs_r.get("tag-on-main", {})):
+        v.append("P10 release.yml: no tag-on-main check")
+    if "tag-on-main" not in (jobs_r["build"].get("needs") or []):
+        v.append("P10 release.yml: build does not need tag-on-main")
+    if "merge-base --is-ancestor" not in yaml.safe_dump(jobs_p["verify-release"]):
+        v.append("P10 publish-production.yml: verify-release has no tag-on-main check")
+
+    # P8: the dispatch input is validated before anything else.
+    first = _steps(jobs_p["verify-release"])[0] if _steps(jobs_p["verify-release"]) else {}
+    if r"^[0-9]+\.[0-9]+\.[0-9]+$" not in str(first.get("run", "")):
+        v.append("P8 verify-release does not validate the version first")
+
+    # P6/P9: verify in a secret-free job from the validated tag; publish-prod runs no repo code.
+    va = jobs_p.get("verify-assets")
+    if va is None:
+        v.append("P6 publish-production.yml: no verify-assets job")
+    else:
+        co = next((s for s in _steps(va) if "actions/checkout" in str(s.get("uses", ""))), None)
+        if co is None or (co.get("with") or {}).get("ref") != TAG_REF:
+            v.append("P9 verify-assets does not check out the validated tag")
+        before(va, "gh release download", "verify_testpypi_digests.py", "P6 verify-assets")
+        before(va, "verify_testpypi_digests.py", "actions/upload-artifact", "P6 verify-assets")
+        if "environment" in va or "secrets." in yaml.safe_dump(va):
+            v.append("P6 verify-assets must hold no secrets")
+    pp = jobs_p["publish-prod"]
+    if pp.get("needs") != "verify-assets":
+        v.append(f"P6 publish-prod needs {pp.get('needs')!r}, not verify-assets")
+    if any("actions/checkout" in str(s.get("uses", "")) for s in _steps(pp)):
+        v.append("P9 publish-prod checks out repository code")
+    if any(s.get("run") for s in _steps(pp)):
+        v.append("P9 publish-prod has run steps")
+    before(pp, "actions/download-artifact", "pypa/gh-action-pypi-publish", "P6 publish-prod")
+    if "python -m build" in raw["publish-production.yml"]:
+        v.append("P6 publish-production.yml rebuilds instead of publishing the tested files")
+    return v
+
+
+def _run_block(job, step_name):
+    step = next(s for s in _steps(job) if s.get("name") == step_name)
+    return step["run"]
+
+
+def tag_check_failures(rel_path, pub_path):
+    """Run both 'Check the tagged commit is on main' steps against a throwaway repo.
+
+    One tag on main must pass and one tag off main must fail, in each workflow.
+    """
+    rel, pub = yaml.safe_load(Path(rel_path).read_text()), yaml.safe_load(Path(pub_path).read_text())
+    release_step = _run_block(rel["jobs"]["tag-on-main"], "Check the tagged commit is on main")
+    publish_step = _run_block(pub["jobs"]["verify-release"], "Check the tagged commit is on main")
+    problems = []
+    with tempfile.TemporaryDirectory() as tmp:
+        git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "on main"], check=True)
+        on_main = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run(git + ["update-ref", "refs/remotes/origin/main", on_main], check=True)
+        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "unreviewed"], check=True)
+        subprocess.run(git + ["tag", "-a", "v1.0.0", "-m", "t", on_main], check=True)
+        subprocess.run(git + ["tag", "-a", "v9.0.0", "-m", "t", "HEAD"], check=True)
+        for version, want_ok in (("1.0.0", True), ("9.0.0", False)):
+            env = dict(os.environ, GITHUB_REF=f"refs/tags/v{version}", GITHUB_REF_NAME=f"v{version}", VERSION=version)
+            for name, block in (("release.yml/tag-on-main", release_step), ("publish-production.yml/verify-release", publish_step)):
+                ok = subprocess.run(["bash", "-e", "-c", block], cwd=tmp, env=env, capture_output=True).returncode == 0
+                if ok != want_ok:
+                    problems.append(f"P10 {name}: tag v{version} ({'on' if want_ok else 'off'} main) {'passed' if ok else 'failed'}")
+    return problems
+
+
+class ReleaseWorkflowPolicy(unittest.TestCase):
+    def test_release_workflows_keep_trus_2639_protections(self):
+        found = violations(WORKFLOWS / "release.yml", WORKFLOWS / "publish-production.yml")
+        self.assertEqual(found, [], "\n" + "\n".join(found))
+
+    def test_tag_on_main_checks_pass_on_main_and_fail_off_main(self):
+        found = tag_check_failures(WORKFLOWS / "release.yml", WORKFLOWS / "publish-production.yml")
+        self.assertEqual(found, [], "\n" + "\n".join(found))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3:
+        found = violations(sys.argv[1], sys.argv[2])
+        if not found:
+            try:
+                found = tag_check_failures(sys.argv[1], sys.argv[2])
+            except (StopIteration, KeyError) as e:
+                found = [f"P10 tag-on-main step missing: {e!r}"]
+        print("\n".join(found) or "ok")
+        sys.exit(1 if found else 0)
+    unittest.main(verbosity=2)

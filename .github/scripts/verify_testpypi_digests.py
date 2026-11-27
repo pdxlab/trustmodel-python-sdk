@@ -8,8 +8,10 @@ TRUS-2639. Used twice:
   installs) must be byte-identical to what this run built. With skip-existing,
   a re-run keeps an earlier upload, so a rebuild that differs would otherwise
   be released untested.
-- publish-production.yml, publish-prod: the files uploaded to PyPI must be the
-  ones that were tested on TestPyPI, not a fresh build.
+- publish-production.yml, verify-assets: the files publish-prod uploads to PyPI
+  must be the ones that were tested on TestPyPI, not a fresh build.
+
+Tests: verify_testpypi_digests_test.py (run in CI by ci.yml, release-workflow-selftest).
 
 Fails closed: an unreachable TestPyPI, a missing or extra file, or any sha256
 mismatch exits non-zero. Standard library only.
@@ -23,7 +25,8 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = "trustmodel"
-VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+# Used with fullmatch: with match(), "$" also accepts a trailing newline.
+VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def testpypi_digests(version: str) -> dict:
@@ -46,7 +49,7 @@ def main(argv: list) -> int:
         print(f"usage: {argv[0]} VERSION DIST_DIR", file=sys.stderr)
         return 2
     version, dist = argv[1], Path(argv[2])
-    if not VERSION_RE.match(version):
+    if not VERSION_RE.fullmatch(version):
         print(f"::error::version must be X.Y.Z, got {version!r}")
         return 2
 

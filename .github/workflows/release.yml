@@ -74,11 +74,33 @@ jobs:
         file: ./coverage.xml
         fail_ci_if_error: false
 
+  # TRUS-2639: release only reviewed code. main requires a reviewed PR; a tag
+  # on any other commit (e.g. an unmerged branch) stops here, before TestPyPI.
+  tag-on-main:
+    name: Tag is on main
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Check the tagged commit is on main
+      run: |
+        commit=$(git rev-parse "${GITHUB_REF}^{commit}")
+        if ! git merge-base --is-ancestor "$commit" origin/main; then
+          echo "::error::${GITHUB_REF_NAME} points to $commit, which is not on main. Release only reviewed commits."
+          exit 1
+        fi
+        echo "${GITHUB_REF_NAME} -> $commit is on main"
+
   # Step 3: Build the package
   build:
     name: Build package
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    needs: [lint, test, tag-on-main]
 
     steps:
     - name: Checkout code

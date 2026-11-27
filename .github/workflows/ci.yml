@@ -73,6 +73,32 @@ jobs:
         flags: unittests
         name: codecov-umbrella
 
+  # TRUS-2639: the release workflows only run on a tag or a dispatch, so their
+  # protections are checked here, on every PR, as data. Fails if one is undone.
+  release-workflow-selftest:
+    name: release-workflow-selftest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: "3.12"
+
+    - name: Install PyYAML
+      run: python -m pip install --index-url https://pypi.org/simple/ "PyYAML==6.0.2"
+
+    - name: Digest verifier tests (offline)
+      run: python .github/scripts/verify_testpypi_digests_test.py
+
+    - name: Release workflow policy
+      run: python .github/scripts/release_workflow_policy_test.py
+
   publish:
     needs: [lint, test]
     runs-on: ubuntu-latest
