@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# TRUS-2639: two dispatches of the same version queue instead of overlapping.
+# This does not stop a tag being moved; immutable v* tags do that.
+concurrency:
+  group: publish-production-${{ inputs.version }}
+  cancel-in-progress: false
+
 jobs:
   verify-release:
     name: Verify Release Exists
@@ -35,7 +41,7 @@ jobs:
         fi
 
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       with:
         ref: v${{ inputs.version }}
         fetch-depth: 0
@@ -67,7 +73,7 @@ jobs:
 
     steps:
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c  # v4.9.1
       with:
         python-version: "3.12"
 
@@ -112,13 +118,13 @@ jobs:
         fi
 
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       with:
         ref: ${{ needs.verify-release.outputs.commit }}
         persist-credentials: false
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c  # v4.9.1
       with:
         python-version: "3.12"
 
@@ -136,7 +142,7 @@ jobs:
       run: python .github/scripts/verify_testpypi_digests.py "$VERSION" dist/
 
     - name: Hand the verified files to publish-prod
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
       with:
         name: verified-dist
         path: dist/
@@ -154,13 +160,13 @@ jobs:
     # No checkout and no run steps: this job holds PYPI_API_TOKEN.
     steps:
     - name: Download the verified files
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
       with:
         name: verified-dist
         path: dist/
 
     - name: Publish to PyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
       with:
         password: ${{ secrets.PYPI_API_TOKEN }}
         attestations: false
@@ -173,7 +179,7 @@ jobs:
 
     steps:
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c  # v4.9.1
       with:
         python-version: "3.12"
 
@@ -207,7 +213,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       with:
         persist-credentials: false
 
@@ -225,7 +231,7 @@ jobs:
         fi
 
     - name: Update Release
-      uses: softprops/action-gh-release@v1
+      uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844  # v0.1.15
       with:
         tag_name: v${{ inputs.version }}
         name: Release ${{ inputs.version }}
