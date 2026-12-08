@@ -8,9 +8,10 @@ on:
       # release that would stop halfway, after the TestPyPI upload.
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
-# TRUS-2639: read-only by default. Only create-release can write, and no job can
-# mint an OIDC token (neither index uses trusted publishing yet). The
-# integration test installs packages, so it must not hold either permission.
+# TRUS-2639: read-only by default. Only create-release can write.
+# TRUS-2640: only publish-test can mint an OIDC token, for TestPyPI trusted
+# publishing. The integration test installs packages, so it must not hold
+# either permission.
 permissions:
   contents: read
 
@@ -137,6 +138,10 @@ jobs:
         path: dist/
 
   # Step 4: Publish to TestPyPI first
+  # TRUS-2640: TestPyPI trusted publishing. TestPyPI accepts the upload only
+  # from this workflow file running in environment testpypi, which deploys
+  # only from v* tags. No token is stored. No checkout and no run steps: any
+  # code in this job could mint the upload token.
   publish-test:
     name: Publish to TestPyPI
     runs-on: ubuntu-latest
@@ -144,6 +149,8 @@ jobs:
     environment:
       name: testpypi
       url: https://test.pypi.org/project/trustmodel/
+    permissions:
+      id-token: write  # trusted publishing; nothing else
 
     steps:
     - name: Download artifacts
@@ -156,7 +163,6 @@ jobs:
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
       with:
         repository-url: https://test.pypi.org/legacy/
-        password: ${{ secrets.TEST_PYPI_API_TOKEN }}
         skip-existing: true
         attestations: false
         verbose: true

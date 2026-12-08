@@ -1,7 +1,8 @@
-"""Release-workflow invariants (TRUS-2639). Fails if a protection is undone.
+"""Release-workflow invariants (TRUS-2639, TRUS-2640). Fails if a protection is undone.
 
 Checks release.yml and publish-production.yml as data, and runs the two
 tag-on-main steps against a throwaway git repo (needs git and bash).
+Also checks that no other workflow publishes to PyPI or names a PyPI token.
 Run: python .github/scripts/release_workflow_policy_test.py   (needs PyYAML)
      python .github/scripts/release_workflow_policy_test.py REL.yml PUB.yml   (check other files)
 """
@@ -41,6 +42,9 @@ def github_filter_matches(pattern, ref_name):
         i += 1
     return re.fullmatch(rx, ref_name) is not None
 WRITERS = {"create-release", "update-release"}
+# TRUS-2640: the only jobs that publish, each by trusted publishing from one environment.
+PUBLISHERS = {("release.yml", "publish-test"): "testpypi", ("publish-production.yml", "publish-prod"): "pypi"}
+PYPI_PUBLISH = "pypa/gh-action-pypi-publish"
 
 
 def _steps(job):
@@ -104,8 +108,8 @@ def violations(rel_path, pub_path):
             v.append(f"P4 {name}: workflow permissions are {wf.get('permissions')}")
         for jn, job in wf["jobs"].items():
             perms = job.get("permissions") or {}
-            # P5: no OIDC token anywhere; write only where a release is written.
-            if "id-token" in perms:
+            # P5: an OIDC token only in the two publish jobs; write only where a release is written.
+            if "id-token" in perms and (name, jn) not in PUBLISHERS:
                 v.append(f"P5 {name}/{jn}: id-token")
             if perms.get("contents") == "write" and jn not in WRITERS:
                 v.append(f"P5 {name}/{jn}: contents: write")
@@ -114,10 +118,34 @@ def violations(rel_path, pub_path):
                     # P2: TestPyPI only ever supplies trustmodel itself.
                     if "test.pypi.org" in line and "pip " in line and not ("pip download" in line and "--no-deps" in line):
                         v.append(f"P2 {name}/{jn}: TestPyPI used without 'pip download --no-deps'")
-            # P11: each token is used by exactly one job.
-            text = yaml.safe_dump(job)
-            if "PYPI_API_TOKEN" in text and (name, jn) not in {("release.yml", "publish-test"), ("publish-production.yml", "publish-prod")}:
+            # P11 (TRUS-2640): no job uses a stored PyPI token or passes one to the publish action.
+            if "PYPI_API_TOKEN" in yaml.safe_dump(job):
                 v.append(f"P11 {name}/{jn}: uses a PyPI token")
+            for step in _steps(job):
+                if PYPI_PUBLISH in str(step.get("uses", "") or ""):
+                    if (name, jn) not in PUBLISHERS:
+                        v.append(f"P19 {name}/{jn}: publishes to a package index")
+                    if any(k in (step.get("with") or {}) for k in ("password", "user")):
+                        v.append(f"P11 {name}/{jn}: publish step passes a password")
+
+    # P18 (TRUS-2640): each publish job uses trusted publishing from its own
+    # environment (the one PyPI trusts and that deploys only from v* tags),
+    # holds no other permission, and runs no repository code.
+    for (name, jn), env in PUBLISHERS.items():
+        job = dict(both)[name]["jobs"].get(jn)
+        if job is None:
+            v.append(f"P18 {name}: no {jn} job")
+            continue
+        environment = job.get("environment")
+        env_name = environment.get("name") if isinstance(environment, dict) else environment
+        if env_name != env:
+            v.append(f"P18 {name}/{jn}: environment is {env_name!r}, not {env!r}")
+        if (job.get("permissions") or {}) != {"id-token": "write"}:
+            v.append(f"P18 {name}/{jn}: permissions are {job.get('permissions')}, not exactly id-token: write")
+        if not any(PYPI_PUBLISH in str(s.get("uses", "") or "") for s in _steps(job)):
+            v.append(f"P18 {name}/{jn}: no {PYPI_PUBLISH} step")
+        if any("actions/checkout" in str(s.get("uses", "") or "") or s.get("run") for s in _steps(job)):
+            v.append(f"P18 {name}/{jn}: checks out or runs code")
 
     def before(job, first, then, tag):
         i, k = _index(job, first), _index(job, then)
@@ -177,6 +205,19 @@ def violations(rel_path, pub_path):
         v.append("P13 update-release does not need verify-release")
     if "python -m build" in raw["publish-production.yml"]:
         v.append("P6 publish-production.yml rebuilds instead of publishing the tested files")
+    return v
+
+
+def other_workflow_violations(workflows_dir):
+    """P20 (TRUS-2640): no other workflow publishes to a package index or names a PyPI token."""
+    v = []
+    for path in sorted(Path(workflows_dir).glob("*.y*ml")):
+        if path.name in ("release.yml", "publish-production.yml"):
+            continue
+        text = path.read_text()
+        for needle in ("PYPI_API_TOKEN", PYPI_PUBLISH, "twine upload"):
+            if needle in text:
+                v.append(f"P20 {path.name}: contains {needle}")
     return v
 
 
@@ -261,6 +302,10 @@ def tag_moved_check_failures(rel_path, pub_path):
 class ReleaseWorkflowPolicy(unittest.TestCase):
     def test_release_workflows_keep_trus_2639_protections(self):
         found = violations(WORKFLOWS / "release.yml", WORKFLOWS / "publish-production.yml")
+        self.assertEqual(found, [], "\n" + "\n".join(found))
+
+    def test_no_other_workflow_publishes(self):
+        found = other_workflow_violations(WORKFLOWS)
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_tag_moved_after_verify_release_is_caught(self):

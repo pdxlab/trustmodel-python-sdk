@@ -9,6 +9,7 @@ on:
         type: string
 
 # TRUS-2639: read-only by default. Only update-release can write.
+# TRUS-2640: only publish-prod can mint an OIDC token, for PyPI trusted publishing.
 permissions:
   contents: read
 
@@ -98,7 +99,7 @@ jobs:
   # attached to the GitHub release, not a fresh build of the tag. They are
   # checked here, in a job with no secrets and with the verifier taken from
   # the commit verify-release checked, so that no repository code runs in publish-prod, the
-  # job that holds the PyPI token.
+  # job that can mint the PyPI upload token.
   verify-assets:
     name: Verify release files
     runs-on: ubuntu-latest
@@ -156,8 +157,13 @@ jobs:
     environment:
       name: pypi
       url: https://pypi.org/project/trustmodel/
+    # TRUS-2640: PyPI trusted publishing. PyPI accepts the upload only from
+    # this workflow file running in environment pypi, which deploys only from
+    # v* tags. No token is stored.
+    permissions:
+      id-token: write  # trusted publishing; nothing else
 
-    # No checkout and no run steps: this job holds PYPI_API_TOKEN.
+    # No checkout and no run steps: any code in this job could mint the upload token.
     steps:
     - name: Download the verified files
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
@@ -168,7 +174,6 @@ jobs:
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
       with:
-        password: ${{ secrets.PYPI_API_TOKEN }}
         attestations: false
         verbose: true
 
