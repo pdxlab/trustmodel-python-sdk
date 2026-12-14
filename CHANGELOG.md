@@ -5,6 +5,18 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [3.10.1] - Unreleased
+
+A **patch** release with no code changes.
+
+### Changed
+
+- **The SDK is now MIT-licensed (TRUS-2754).** `LICENSE`, the package license
+  metadata and the trove classifier change from the proprietary TrustModel
+  Python SDK License to MIT, the license `@trustmodel/sdk` (Node) already
+  uses. 3.10.1 is the first MIT release. 3.10.0 and earlier keep the license
+  they shipped with.
+
 ## [3.10.0] - 2026-11-23
 
 A **minor** release: the TRUS-2170 entries below change what a
