@@ -174,7 +174,9 @@ jobs:
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
       with:
-        attestations: false
+        # TRUS-2754: signed attestation naming this repo and workflow; needs
+        # trusted publishing and a public repo.
+        attestations: true
         verbose: true
 
   integration-test-prod:

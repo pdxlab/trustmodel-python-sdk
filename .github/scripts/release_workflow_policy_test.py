@@ -146,6 +146,13 @@ def violations(rel_path, pub_path):
             v.append(f"P18 {name}/{jn}: no {PYPI_PUBLISH} step")
         if any("actions/checkout" in str(s.get("uses", "") or "") or s.get("run") for s in _steps(job)):
             v.append(f"P18 {name}/{jn}: checks out or runs code")
+        # P20 (TRUS-2754): every upload carries a PyPI attestation naming this
+        # repo and workflow. Stated explicitly, so a default change upstream or
+        # a deleted line can't drop it unnoticed.
+        for s in _steps(job):
+            if PYPI_PUBLISH in str(s.get("uses", "") or ""):
+                if (s.get("with") or {}).get("attestations") not in (True, "true"):
+                    v.append(f"P20 {name}/{jn}: attestations is {(s.get('with') or {}).get('attestations')!r}, not true")
 
     def before(job, first, then, tag):
         i, k = _index(job, first), _index(job, then)
