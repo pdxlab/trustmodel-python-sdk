@@ -164,7 +164,9 @@ jobs:
       with:
         repository-url: https://test.pypi.org/legacy/
         skip-existing: true
-        attestations: false
+        # TRUS-2754: signed attestation naming this repo and workflow; needs
+        # trusted publishing and a public repo.
+        attestations: true
         verbose: true
 
   # Step 5: Integration test from TestPyPI
