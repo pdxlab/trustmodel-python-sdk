@@ -152,8 +152,8 @@ class AgenticEndpoint:
                 to the same ``AgentIdentity`` as the agent's telemetry / govern /
                 cert, so its TrustScore propagates to every surface. Use the same
                 string as ``auto_init(agent_id=...)``.
-            jurisdiction: Optional. Where the agent is used, e.g. "EU", "US" or
-                "US-CA" (TRUS-2780). Returned in the result's
+            jurisdiction: Optional. Where the agent is used: "EU", "US",
+                "US-CA" or "US-NY" (TRUS-2780). Returned in the result's
                 ``compliance_scope``; never guessed when omitted. The allowed
                 values come from ``client.frameworks.scope_options()``; any
                 other value is rejected by the server with HTTP 400.

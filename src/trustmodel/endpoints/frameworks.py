@@ -106,7 +106,7 @@ class FrameworksEndpoint:
         Example:
             >>> options = client.frameworks.scope_options()
             >>> options["jurisdictions"]
-            ['EU', 'US', 'US-CA']
+            ['EU', 'US', 'US-CA', 'US-NY']
         """
         response: Any = self._client.get("/api/agent-evaluation/compliance-scope-options/")
         return {
