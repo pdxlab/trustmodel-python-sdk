@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+### Added
+
+- **Compliance scope on agent-trace results (TRUS-2780).** A compliance
+  result now says what it was checked against.
+  - `client.agentic.evaluate(...)` takes two optional arguments:
+    `jurisdiction` (for example `"EU"`) and `party_role` (for example
+    `"deployer"`). Neither is guessed when omitted.
+  - `client.frameworks.scope_options()` lists the allowed values.
+  - `AgenticEvaluationDetail.compliance_scope` holds the laws (as law keys
+    such as `"EU_AI_Act_2024"`), the declared jurisdiction and role, who
+    assessed it and the date. It is `None` until a control was measured.
+  - Each `compliance_frameworks` entry and each `Framework` has `law_key`.
+  - Older servers that don't send these fields still parse: the new
+    fields are `None`.
+
 ### Security
 
 - **Releases carry PyPI attestations (TRUS-2754).** From the next release,

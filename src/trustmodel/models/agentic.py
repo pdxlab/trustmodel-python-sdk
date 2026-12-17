@@ -47,8 +47,31 @@ class ComplianceFrameworkResult(BaseModel):
     not_evaluated_controls: int = Field(
         default=0, description="Number of controls not yet evaluated"
     )
+    law_key: Optional[str] = Field(
+        default=None,
+        description="Canonical law key (e.g. 'FCRA'), or None when the framework has none (TRUS-2780)",
+    )
 
     model_config = ConfigDict(use_enum_values=True)
+
+
+class ComplianceScope(BaseModel):
+    """What a compliance result was checked against (TRUS-2780)."""
+
+    frameworks: List[str] = Field(
+        default_factory=list,
+        description="Canonical law keys (e.g. 'EU_AI_Act_2024'); empty means general regulatory patterns",
+    )
+    jurisdiction: Optional[str] = Field(
+        default=None, description="Declared jurisdiction (e.g. 'EU'), or None when not declared"
+    )
+    party_role: Optional[str] = Field(
+        default=None, description="Declared role (e.g. 'deployer'), or None when not declared"
+    )
+    assessed_by: str = Field(
+        ..., description="Who assessed it; 'trustmodel' for TrustModel scoring"
+    )
+    as_of: str = Field(..., description="ISO 8601 date the result was assessed")
 
 
 class AgenticEvaluationListItem(BaseModel):
@@ -99,6 +122,10 @@ class AgenticEvaluationDetail(BaseModel):
     compliance_frameworks: List[ComplianceFrameworkResult] = Field(
         default_factory=list,
         description="Per-framework compliance roll-ups (empty when no frameworks selected)",
+    )
+    compliance_scope: Optional[ComplianceScope] = Field(
+        default=None,
+        description="What the compliance result was checked against; None until a control was measured (TRUS-2780)",
     )
     compliance_report_url: Optional[str] = Field(
         default=None,

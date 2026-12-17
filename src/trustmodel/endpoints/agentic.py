@@ -117,6 +117,8 @@ class AgenticEndpoint:
         control_ids: Optional[List[str]] = None,
         governed_agent: Optional[str] = None,
         agent_id: Optional[str] = None,
+        jurisdiction: Optional[str] = None,
+        party_role: Optional[str] = None,
     ) -> AgenticEvaluation:
         """
         Evaluate an agent execution trace.
@@ -150,6 +152,14 @@ class AgenticEndpoint:
                 to the same ``AgentIdentity`` as the agent's telemetry / govern /
                 cert, so its TrustScore propagates to every surface. Use the same
                 string as ``auto_init(agent_id=...)``.
+            jurisdiction: Optional. Where the agent is used, e.g. "EU", "US" or
+                "US-CA" (TRUS-2780). Returned in the result's
+                ``compliance_scope``; never guessed when omitted. The allowed
+                values come from ``client.frameworks.scope_options()``; any
+                other value is rejected by the server with HTTP 400.
+            party_role: Optional. Your role under the law, one per evaluation,
+                e.g. "deployer" or "covered_entity" (TRUS-2780). Same rules as
+                ``jurisdiction``.
 
         Returns:
             Evaluation creation response with run ID and status.
@@ -241,6 +251,11 @@ class AgenticEndpoint:
             eval_data["frameworks"] = frameworks
         if control_ids:
             eval_data["control_ids"] = control_ids
+        # TRUS-2780: omit when not given so the server stores an explicit null.
+        if jurisdiction:
+            eval_data["jurisdiction"] = jurisdiction
+        if party_role:
+            eval_data["party_role"] = party_role
         # TRUS-1640 — SDK peer of aurora-gateway PR #512. The BE resolves the
         # supplied slug/UUID to a GovernedAgent and stamps the FK on create;
         # omit when None so pre-1640 behavior (standalone runs) is preserved.
