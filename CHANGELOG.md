@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   - `client.frameworks.scope_options()` lists the allowed values.
   - `AgenticEvaluationDetail.compliance_scope` holds the laws (as law keys
     such as `"EU_AI_Act_2024"`), the declared jurisdiction and role, who
-    assessed it and the date. It is `None` until a control was measured.
+    assessed it and the date, plus `assessment_status`: `"scored"`, or
+    `"not_assessed"` when no control could be measured (the scope then
+    lists the laws that were attempted). It is `None` when the run has no
+    compliance result.
   - Each `compliance_frameworks` entry and each `Framework` has `law_key`.
   - Older servers that don't send these fields still parse: the new
     fields are `None`.

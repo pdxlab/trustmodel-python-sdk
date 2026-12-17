@@ -107,6 +107,19 @@ def test_detail_exposes_scope_and_law_keys():
     assert [f.law_key for f in detail.compliance_frameworks] == ["FCRA", None]
 
 
+def test_not_assessed_scope_parses():
+    data = dict(DETAIL)
+    data["compliance_scope"] = {
+        **DETAIL["compliance_scope"],
+        "jurisdiction": None,
+        "party_role": None,
+        "assessment_status": "not_assessed",
+    }
+    scope = AgenticEvaluationDetail(**data).compliance_scope
+    assert scope.assessment_status == "not_assessed"
+    assert scope.jurisdiction is None and scope.party_role is None
+
+
 def test_detail_without_scope_from_an_older_server_still_parses():
     old = {k: v for k, v in DETAIL.items() if k != "compliance_scope"}
     old["compliance_frameworks"] = [{"id": "f1", "slug": "fcra", "name": "FCRA"}]

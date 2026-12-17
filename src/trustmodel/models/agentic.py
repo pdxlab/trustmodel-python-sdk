@@ -72,6 +72,14 @@ class ComplianceScope(BaseModel):
         ..., description="Who assessed it; 'trustmodel' for TrustModel scoring"
     )
     as_of: str = Field(..., description="ISO 8601 date the result was assessed")
+    assessment_status: Optional[str] = Field(
+        default=None,
+        description=(
+            "'scored', or 'not_assessed' when no control could be measured; "
+            "frameworks then lists the laws that were attempted. None from "
+            "servers that don't send it"
+        ),
+    )
 
 
 class AgenticEvaluationListItem(BaseModel):
