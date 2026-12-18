@@ -9,6 +9,7 @@ from .agentic import (
     AgenticEvaluationListItem,
     AgenticPricing,
     ComplianceFrameworkResult,
+    ComplianceScope,
 )
 from .batch_job import (
     BatchJob,
@@ -46,6 +47,7 @@ __all__ = [
     "AgenticEvaluationListItem",
     "AgenticPricing",
     "ComplianceFrameworkResult",
+    "ComplianceScope",
     "Evaluation",
     "EvaluationCreate",
     "EvaluationStatus",
