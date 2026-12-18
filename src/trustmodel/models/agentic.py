@@ -133,7 +133,7 @@ class AgenticEvaluationDetail(BaseModel):
     )
     compliance_scope: Optional[ComplianceScope] = Field(
         default=None,
-        description="What the compliance result was checked against; None until a control was measured (TRUS-2780)",
+        description="What the compliance result was checked against; None only when the run has no compliance result. When nothing could be measured it is still present, with assessment_status 'not_assessed' (TRUS-2780)",
     )
     compliance_report_url: Optional[str] = Field(
         default=None,

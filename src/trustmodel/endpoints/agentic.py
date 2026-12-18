@@ -252,9 +252,11 @@ class AgenticEndpoint:
         if control_ids:
             eval_data["control_ids"] = control_ids
         # TRUS-2780: omit when not given so the server stores an explicit null.
-        if jurisdiction:
+        # Anything else is sent as is, so a blank value gets the server's 400
+        # instead of a paid run with no scope.
+        if jurisdiction is not None:
             eval_data["jurisdiction"] = jurisdiction
-        if party_role:
+        if party_role is not None:
             eval_data["party_role"] = party_role
         # TRUS-1640 — SDK peer of aurora-gateway PR #512. The BE resolves the
         # supplied slug/UUID to a GovernedAgent and stamps the FK on create;

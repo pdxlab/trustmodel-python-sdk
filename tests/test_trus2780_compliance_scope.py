@@ -99,6 +99,14 @@ def test_evaluate_omits_scope_when_not_given(client, trace_file):
     assert "party_role" not in body
 
 
+def test_evaluate_sends_a_blank_scope_so_the_server_rejects_it(client, trace_file):
+    # A blank config value must reach the server (400, no credits charged),
+    # not be dropped into a paid run with no scope.
+    body = _evaluate(client, trace_file, jurisdiction="", party_role="")
+    assert body["jurisdiction"] == ""
+    assert body["party_role"] == ""
+
+
 def test_detail_exposes_scope_and_law_keys():
     detail = AgenticEvaluationDetail(**DETAIL)
     assert isinstance(detail.compliance_scope, ComplianceScope)
