@@ -186,7 +186,7 @@ def _make_client(
 
 def _make_org_client(api_key: str) -> TrustModelClient:
     """Client for the org-scoped developer endpoints (sends X-Organization-ID)."""
-    options = {"api_key": api_key, "organization_id": _require_org()}
+    options: Dict[str, Any] = {"api_key": api_key, "organization_id": _require_org()}
     if _api_base() != _API_BASE:
         options["base_url"] = _api_base()
     return TrustModelClient(**options)
@@ -509,7 +509,7 @@ def cmd_agent_list(api_key: Optional[str]) -> None:
     key = _require_api_key(api_key)
     client = _make_org_client(key)
     try:
-        agents = []
+        agents: List[Dict[str, Any]] = []
         offset = 0
         while True:
             data = client.get("/v1/cli/agents/", params={"limit": 100, "offset": offset})
