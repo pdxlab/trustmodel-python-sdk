@@ -7,7 +7,7 @@ for use with `auto_init(domain=..., frameworks=[...])`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from ..models.frameworks import Framework
 
@@ -92,3 +92,24 @@ class FrameworksEndpoint:
             items = response.get("results", [])
 
         return [Framework(**item) for item in items]
+
+    def scope_options(self) -> Dict[str, List[str]]:
+        """
+        Allowed ``jurisdiction`` and ``party_role`` values (TRUS-2780).
+
+        Pass one of each to ``client.agentic.evaluate(...)`` to record where
+        the agent is used and your role under the law. Both are optional.
+
+        Returns:
+            ``{"jurisdictions": [...], "party_roles": [...]}``
+
+        Example:
+            >>> options = client.frameworks.scope_options()
+            >>> options["jurisdictions"]
+            ['EU', 'US', 'US-CA', 'US-NY']
+        """
+        response: Any = self._client.get("/api/agent-evaluation/compliance-scope-options/")
+        return {
+            "jurisdictions": list(response.get("jurisdictions", [])),
+            "party_roles": list(response.get("party_roles", [])),
+        }
