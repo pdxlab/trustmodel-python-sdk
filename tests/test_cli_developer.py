@@ -16,7 +16,7 @@ from click.testing import CliRunner
 
 from trustmodel import cli as cli_mod
 
-KEY = "tm-test-abc12345_" + "s" * 32
+KEY = "tm-test-key"
 ORG = "00000000-0000-4000-8000-000000000001"
 PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 
