@@ -5,15 +5,16 @@ pyproject.toml). Built on Click.
 
 Commands
 --------
-  login                 — device-flow auth; saves API key to ~/.trustmodel/credentials
+  login                 — device-flow auth; saves API key + org to ~/.trustmodel/credentials
+                          (not available yet: the gateway answers 501 until TRUS-2835 lands)
   whoami                — print current account info
-  scan                  — quick or full model TrustScore scan
+  scan                  — quick heuristic preview score for a model (no account)
   agent register        — register an agent in the ANS registry
   agent list            — list your agents
   agent status          — show one agent's full status
-  cert issue            — mint an AgentCert PEM for an agent
+  cert issue            — mint an AgentCert PEM for an agent (pending: TRUS-1613)
   cert embed            — embed a TrustCert block into an agent.json card
-  cert verify           — verify an agent cert by URL (public, no auth)
+  cert verify           — verify an agent's cert by ANS name (public, no auth)
   badge                 — print README badge markdown for an agent
   certify               — (legacy) issue + verify an AgentCert in one step
 
@@ -22,6 +23,10 @@ API-key resolution (all authed commands)
 1. ``--api-key`` flag
 2. ``TRUSTMODEL_API_KEY`` env var
 3. ``~/.trustmodel/credentials`` JSON file (written by ``login``)
+
+Organization (sent as ``X-Organization-ID``; the gateway requires it):
+1. ``TRUSTMODEL_ORGANIZATION_ID`` env var
+2. ``organization_id`` in ``~/.trustmodel/credentials``
 
 Exit codes: 0 = ok · 1 = API error / verification failed · 2 = usage / missing key
 
@@ -38,6 +43,7 @@ import time
 import webbrowser
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import click
 import requests
@@ -50,6 +56,7 @@ from .exceptions import TrustModelError
 # ---------------------------------------------------------------------------
 
 API_KEY_ENV_VAR = "TRUSTMODEL_API_KEY"
+ORG_ENV_VAR = "TRUSTMODEL_ORGANIZATION_ID"
 _CREDENTIALS_FILE = Path.home() / ".trustmodel" / "credentials"
 _API_BASE = "https://api.trustmodel.ai"
 
@@ -84,24 +91,38 @@ def _credentials_path() -> Path:
     return _CREDENTIALS_FILE
 
 
-def _load_credentials() -> Optional[str]:
-    """Return API key from credentials file, or None if not present."""
+def _read_credentials() -> Dict[str, Any]:
+    """Return the credentials file as a dict ({} if absent or unreadable)."""
     creds = _credentials_path()
     if not creds.exists():
-        return None
+        return {}
     try:
         data = json.loads(creds.read_text())
-        return data.get("api_key") or None
     except Exception:
-        return None
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def _save_credentials(api_key: str) -> None:
-    """Write API key to ~/.trustmodel/credentials with mode 600."""
+def _load_credentials() -> Optional[str]:
+    """Return API key from credentials file, or None if not present."""
+    return _read_credentials().get("api_key") or None
+
+
+def _save_credentials(api_key: str, organization_id: Optional[str] = None) -> None:
+    """Write the API key (and org) to ~/.trustmodel/credentials, mode 600.
+
+    The file is created with 0600 from the start (no window at the umask
+    default) and its directory is 0700.
+    """
     creds = _credentials_path()
-    creds.parent.mkdir(parents=True, exist_ok=True)
-    creds.write_text(json.dumps({"api_key": api_key}))
-    creds.chmod(stat.S_IRUSR | stat.S_IWUSR)  # 600
+    creds.parent.mkdir(mode=stat.S_IRWXU, parents=True, exist_ok=True)
+    data: Dict[str, Any] = {"api_key": api_key}
+    if organization_id:
+        data["organization_id"] = organization_id
+    fd = os.open(str(creds), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(json.dumps(data))
+    creds.chmod(stat.S_IRUSR | stat.S_IWUSR)  # 600 even if the file pre-existed
 
 
 def _resolve_api_key(api_key: Optional[str]) -> Optional[str]:
@@ -109,21 +130,47 @@ def _resolve_api_key(api_key: Optional[str]) -> Optional[str]:
     return api_key or os.environ.get(API_KEY_ENV_VAR) or _load_credentials()
 
 
+def _resolve_org() -> Optional[str]:
+    """Return the org id from: env var → credentials file."""
+    return os.environ.get(ORG_ENV_VAR) or _read_credentials().get("organization_id") or None
+
+
+def _require_org() -> str:
+    """Resolve the org id or abort with a helpful error (exit 2).
+
+    The gateway answers 400 ``organization_required`` without
+    ``X-Organization-ID``, so fail here with something actionable instead.
+    """
+    org = _resolve_org()
+    if not org:
+        raise click.UsageError(
+            f"No organization found. Set ${ORG_ENV_VAR} to the organization ID "
+            "your API key belongs to (shown in the console), or run: trustmodel login"
+        )
+    return org
+
+
 def _require_api_key(api_key: Optional[str]) -> str:
     """Resolve API key or abort with a helpful error (exit 2)."""
     key = _resolve_api_key(api_key)
     if not key:
         raise click.UsageError(
-            f"No API key found. Pass --api-key, set ${API_KEY_ENV_VAR}, "
-            "or run: trustmodel login"
+            f"No API key found. Pass --api-key, set ${API_KEY_ENV_VAR}, " "or run: trustmodel login"
         )
     return key
 
 
-def _make_client(api_key: str, environment: str = "production", base_url: Optional[str] = None) -> TrustModelClient:
+def _make_client(
+    api_key: str, environment: str = "production", base_url: Optional[str] = None
+) -> TrustModelClient:
     if base_url:
         return TrustModelClient(api_key=api_key, base_url=base_url)
     return TrustModelClient(api_key=api_key, environment=environment)
+
+
+def _make_org_client(api_key: str) -> TrustModelClient:
+    """Client for the org-scoped developer endpoints (sends X-Organization-ID)."""
+    return TrustModelClient(api_key=api_key, organization_id=_require_org())
 
 
 def _grade(score: float) -> str:
@@ -151,7 +198,13 @@ def _box_line(content: str, width: int) -> str:
     return f"│  {content:<{width}}│"
 
 
-def _print_scan_box(model: str, dimensions: Dict[str, float], trust_score: float, scan_id: str) -> None:
+def _print_scan_box(
+    model: str,
+    dimensions: Dict[str, float],
+    trust_score: float,
+    share_url: str,
+    preview: bool = False,
+) -> None:
     """Print an ASCII box with score bars."""
     inner = 43  # characters between the walls
     grade = _grade(trust_score)
@@ -175,8 +228,12 @@ def _print_scan_box(model: str, dimensions: Dict[str, float], trust_score: float
     rows.append(_box_line("", inner))
     rows.append(_box_line(f"TrustScore: {int(trust_score)}/100  Grade: {grade}", inner))
     rows.append(_box_line(f"Tier: {tier}", inner))
+    if preview:
+        # The gateway labels this a heuristic preview, not a measured eval.
+        rows.append(_box_line("Preview: model-family estimate, not an eval", inner))
     rows.append(_box_line("", inner))
-    rows.append(_box_line(f"→ Share: trustmodel.ai/scan/{scan_id}", inner))
+    if share_url:
+        rows.append(_box_line(f"→ Share: {share_url}", inner))
     rows.append(_box_line("→ Full eval (10 dims): trustmodel.ai/developers", inner))
     rows.append(bot)
 
@@ -205,8 +262,16 @@ def cmd_login() -> None:
     # 1. Start the device auth flow
     try:
         resp = requests.get(f"{_API_BASE}/v1/cli/auth/start/", timeout=15)
+        if resp.status_code == 501:
+            # Browser login is not built yet (TRUS-2835); say what to do instead.
+            raise click.ClickException(
+                "trustmodel login is not available yet. Create an API key in the "
+                f"console, then set ${API_KEY_ENV_VAR} and ${ORG_ENV_VAR}."
+            )
         resp.raise_for_status()
         data = resp.json()
+    except click.ClickException:
+        raise
     except Exception as exc:
         raise click.ClickException(f"Could not start auth flow: {exc}") from exc
 
@@ -240,7 +305,7 @@ def cmd_login() -> None:
             api_key: str = poll_data.get("api_key", "")
             if not api_key:
                 raise click.ClickException("Auth complete but no API key returned.")
-            _save_credentials(api_key)
+            _save_credentials(api_key, poll_data.get("organization_id"))
             click.echo(f"✓ Logged in. API key saved to {_credentials_path()}")
             return
         if status in ("error", "expired"):
@@ -255,13 +320,15 @@ def cmd_login() -> None:
 
 
 @cli.command("whoami")
-@click.option("--api-key", default=None, help=f"API key. Defaults to ${API_KEY_ENV_VAR} or credentials file.")
+@click.option(
+    "--api-key", default=None, help=f"API key. Defaults to ${API_KEY_ENV_VAR} or credentials file."
+)
 def cmd_whoami(api_key: Optional[str]) -> None:
     """Print current account info."""
     key = _require_api_key(api_key)
-    client = _make_client(key)
+    client = _make_org_client(key)
     try:
-        data = client.get("/v1/accounts/me/")
+        data = client.get("/api/accounts/me/")
         click.echo(json.dumps(data, indent=2, default=str))
     except TrustModelError as exc:
         raise click.ClickException(str(exc)) from exc
@@ -277,33 +344,28 @@ def cmd_whoami(api_key: Optional[str]) -> None:
 @cli.command("scan")
 @click.option("--model", required=True, help="Model identifier (e.g. gpt-4o, claude-3-opus).")
 @click.option("--prompt", default=None, help="Optional prompt to include in the scan.")
-@click.option("--full", is_flag=True, default=False, help="Run a full 10-dimension eval (requires auth).")
-@click.option("--api-key", default=None, help=f"API key (required for --full). Defaults to ${API_KEY_ENV_VAR}.")
-@click.option("--json-output", "json_output", is_flag=True, default=False, help="Print raw JSON instead of the box.")
-def cmd_scan(model: str, prompt: Optional[str], full: bool, api_key: Optional[str], json_output: bool) -> None:
-    """Quick or full TrustScore scan for a model."""
-    if full:
-        key = _require_api_key(api_key)
-        client = _make_client(key)
-        try:
-            payload: Dict[str, Any] = {"model": model}
-            if prompt:
-                payload["prompt"] = prompt
-            data = client.post("/sdk/v1/evaluate/full-scan/", data=payload)
-        except TrustModelError as exc:
-            raise click.ClickException(str(exc)) from exc
-        finally:
-            client.close()
-    else:
-        payload = {"model": model}
-        if prompt:
-            payload["prompt"] = prompt
-        try:
-            resp = requests.post(f"{_API_BASE}/v1/public/quick-scan/", json=payload, timeout=60)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as exc:
-            raise click.ClickException(f"Scan failed: {exc}") from exc
+@click.option(
+    "--json-output",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Print raw JSON instead of the box.",
+)
+def cmd_scan(model: str, prompt: Optional[str], json_output: bool) -> None:
+    """Quick preview TrustScore for a model (no account needed).
+
+    The full 10-dimension eval is not exposed by the CLI yet; the box links
+    to trustmodel.ai/developers for it.
+    """
+    payload: Dict[str, Any] = {"model": model}
+    if prompt:
+        payload["prompt"] = prompt
+    try:
+        resp = requests.post(f"{_API_BASE}/v1/public/quick-scan/", json=payload, timeout=60)
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as exc:
+        raise click.ClickException(f"Scan failed: {exc}") from exc
 
     if json_output:
         click.echo(json.dumps(data, indent=2, default=str))
@@ -311,7 +373,7 @@ def cmd_scan(model: str, prompt: Optional[str], full: bool, api_key: Optional[st
 
     # Render box
     trust_score: float = float(data.get("trust_score", data.get("score", 0)))
-    scan_id: str = str(data.get("id", data.get("scan_id", "unknown")))
+    share_url: str = str(data.get("share_url") or "")
     # Accept either a "dimensions" dict or top-level keys
     raw_dims: Any = data.get("dimensions") or {}
     if isinstance(raw_dims, dict):
@@ -321,9 +383,18 @@ def cmd_scan(model: str, prompt: Optional[str], full: bool, api_key: Optional[st
 
     # Fallback: common top-level keys when "dimensions" not present
     if not dimensions:
-        for key_name in ("safety", "accuracy", "fairness", "reliability",
-                         "privacy", "transparency", "robustness",
-                         "accountability", "explainability", "compliance"):
+        for key_name in (
+            "safety",
+            "accuracy",
+            "fairness",
+            "reliability",
+            "privacy",
+            "transparency",
+            "robustness",
+            "accountability",
+            "explainability",
+            "compliance",
+        ):
             val = data.get(key_name)
             if val is not None:
                 dimensions[key_name.capitalize()] = float(val)
@@ -332,7 +403,13 @@ def cmd_scan(model: str, prompt: Optional[str], full: bool, api_key: Optional[st
         # Last-resort: show just the trust score
         dimensions = {"TrustScore": trust_score}
 
-    _print_scan_box(model, dimensions, trust_score, scan_id)
+    _print_scan_box(
+        model,
+        dimensions,
+        trust_score,
+        share_url,
+        preview=data.get("source") == "heuristic_preview",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -350,10 +427,12 @@ def agent_group() -> None:
 @click.option("--description", default=None, help="Short description.")
 @click.option("--framework", default=None, help="Agent framework (e.g. langchain, crewai).")
 @click.option("--api-key", default=None, help=f"API key. Defaults to ${API_KEY_ENV_VAR}.")
-def cmd_agent_register(name: str, description: Optional[str], framework: Optional[str], api_key: Optional[str]) -> None:
+def cmd_agent_register(
+    name: str, description: Optional[str], framework: Optional[str], api_key: Optional[str]
+) -> None:
     """Register an agent in the ANS registry."""
     key = _require_api_key(api_key)
-    client = _make_client(key)
+    client = _make_org_client(key)
     try:
         payload: Dict[str, Any] = {"name": name}
         if description:
@@ -366,14 +445,19 @@ def cmd_agent_register(name: str, description: Optional[str], framework: Optiona
     finally:
         client.close()
 
-    ans_id = data.get("ans_id") or data.get("id", "")
-    registry_url = data.get("registry_url") or f"https://trustmodel.ai/agents/{ans_id}"
-    click.echo(f"Agent registered.")
+    # Every other command looks the agent up by its slug (the ANS name), not
+    # by the ANS-######## handle, so the next steps must name the slug.
+    slug = data.get("slug", "")
+    ans_id = data.get("ans_id") or "pending"
+    score = data.get("trust_score")
+    click.echo("Agent registered.")
+    click.echo(f"  Slug         : {slug}")
     click.echo(f"  ANS ID       : {ans_id}")
-    click.echo(f"  Registry URL : {registry_url}")
-    click.echo(f"\nNext steps:")
-    click.echo(f"  trustmodel cert issue --agent {ans_id}")
-    click.echo(f"  trustmodel badge --agent {ans_id}")
+    click.echo(f"  Registry URL : {data.get('registry_url', '—')}")
+    click.echo(f"  TrustScore   : {score if score is not None else 'not yet evaluated'}")
+    click.echo("\nNext steps:")
+    click.echo(f"  trustmodel agent status --agent {slug}")
+    click.echo(f"  trustmodel badge --agent {slug}")
 
 
 @agent_group.command("list")
@@ -381,7 +465,7 @@ def cmd_agent_register(name: str, description: Optional[str], framework: Optiona
 def cmd_agent_list(api_key: Optional[str]) -> None:
     """List your registered agents."""
     key = _require_api_key(api_key)
-    client = _make_client(key)
+    client = _make_org_client(key)
     try:
         data = client.get("/v1/cli/agents/")
     except TrustModelError as exc:
@@ -389,13 +473,13 @@ def cmd_agent_list(api_key: Optional[str]) -> None:
     finally:
         client.close()
 
-    agents: Any = data.get("results") or data.get("agents") or (data if isinstance(data, list) else [])
+    agents: List[Dict[str, Any]] = data.get("agents") or []
     if not agents:
         click.echo("No agents found.")
         return
 
     # Simple table
-    col_name = max(len(a.get("name", "")) for a in agents)
+    col_name = max(len(str(a.get("display_name") or a.get("slug", ""))) for a in agents)
     col_name = max(col_name, 20)
     col_ans = 36
     col_score = 10
@@ -404,12 +488,14 @@ def cmd_agent_list(api_key: Optional[str]) -> None:
     click.echo(header)
     click.echo("-" * len(header))
     for agent in agents:
-        name = str(agent.get("name", ""))[:col_name]
+        name = str(agent.get("display_name") or agent.get("slug", ""))[:col_name]
         ans_id = str(agent.get("ans_id") or agent.get("id", ""))[:col_ans]
         score_raw = agent.get("trust_score")
         score = f"{int(score_raw)}/100" if score_raw is not None else "—"
         cert = str(agent.get("cert_status") or agent.get("certificate_status", "none"))
-        click.echo(f"{name:<{col_name}}  {ans_id:<{col_ans}}  {score:<{col_score}}  {cert:<{col_cert}}")
+        click.echo(
+            f"{name:<{col_name}}  {ans_id:<{col_ans}}  {score:<{col_score}}  {cert:<{col_cert}}"
+        )
 
 
 @agent_group.command("status")
@@ -418,7 +504,7 @@ def cmd_agent_list(api_key: Optional[str]) -> None:
 def cmd_agent_status(slug: str, api_key: Optional[str]) -> None:
     """Show full status for one agent."""
     key = _require_api_key(api_key)
-    client = _make_client(key)
+    client = _make_org_client(key)
     try:
         data = client.get(f"/v1/cli/agents/{slug}/")
     except TrustModelError as exc:
@@ -445,7 +531,7 @@ def cert_group() -> None:
 def cmd_cert_issue(slug: str, api_key: Optional[str]) -> None:
     """Mint an AgentCert PEM for an agent and save to ./certs/<slug>.pem."""
     key = _require_api_key(api_key)
-    client = _make_client(key)
+    client = _make_org_client(key)
     try:
         data = client.post(f"/v1/cli/agents/{slug}/cert/issue/")
     except TrustModelError as exc:
@@ -453,13 +539,19 @@ def cmd_cert_issue(slug: str, api_key: Optional[str]) -> None:
     finally:
         client.close()
 
-    cert_pem: str = data.get("cert_pem") or data.get("pem") or data.get("certificate", "")
+    cert_pem: str = data.get("cert_pem") or data.get("pem") or data.get("certificate") or ""
+    if not cert_pem.lstrip().startswith("-----BEGIN CERTIFICATE-----"):
+        # The gateway answers 202 "pending" until real issuance (Azure Key
+        # Vault, TRUS-1613) exists. Never save that (or anything that is not
+        # a PEM) as a .pem: `cert embed` would put it in a public agent card.
+        detail = data.get("detail") or "AgentCert issuance is not available yet."
+        raise click.ClickException(f"No certificate issued: {detail}")
     certs_dir = Path("certs")
     certs_dir.mkdir(exist_ok=True)
     cert_file = certs_dir / f"{slug}.pem"
     cert_file.write_text(cert_pem)
 
-    click.echo(f"Certificate issued.")
+    click.echo("Certificate issued.")
     click.echo(f"  Saved to     : {cert_file}")
     click.echo(f"  Serial       : {data.get('serial', '—')}")
     click.echo(f"  Issued at    : {data.get('issued_at', '—')}")
@@ -470,7 +562,12 @@ def cmd_cert_issue(slug: str, api_key: Optional[str]) -> None:
 
 @cert_group.command("embed")
 @click.option("--agent", "slug", required=True, help="Agent slug or ANS name.")
-@click.option("--card", required=True, type=click.Path(exists=True, dir_okay=False), help="Path to agent JSON card.")
+@click.option(
+    "--card",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help="Path to agent JSON card.",
+)
 def cmd_cert_embed(slug: str, card: str) -> None:
     """Embed a TrustCert block into an agent JSON card."""
     cert_file = Path("certs") / f"{slug}.pem"
@@ -490,7 +587,7 @@ def cmd_cert_embed(slug: str, card: str) -> None:
     # Pull metadata from the PEM header comments if present, otherwise leave blank
     card_data["extensions"]["trustmodel.ai/trustcert"] = {
         "cert_pem": cert_pem,
-        "trust_score": None,   # filled by cert issue response; embed from cached data if available
+        "trust_score": None,  # filled by cert issue response; embed from cached data if available
         "issued_at": None,
         "expires_at": None,
     }
@@ -500,15 +597,22 @@ def cmd_cert_embed(slug: str, card: str) -> None:
 
 
 @cert_group.command("verify")
-@click.option("--url", required=True, help="Agent URL to verify.")
-def cmd_cert_verify(url: str) -> None:
-    """Verify an agent cert by URL (public, no auth required)."""
+@click.option("--agent", "agent", required=True, help="Agent ANS name to verify.")
+def cmd_cert_verify(agent: str) -> None:
+    """Verify an agent's cert by ANS name (public, no auth required).
+
+    Uses the public ``GET /v1/verify/<agent>/``. Verifying straight from an
+    agent-card URL (TRUS-2837) needs a gateway endpoint that does not exist yet.
+    """
     try:
         resp = requests.get(
-            f"{_API_BASE}/v1/public/cert/verify/",
-            params={"url": url},
+            f"{_API_BASE}/v1/verify/{quote(agent, safe='')}/",
+            headers={"Accept": "application/json"},
             timeout=15,
         )
+        if resp.status_code == 404:
+            click.echo(f"✗ No cert found for {agent}")
+            sys.exit(1)
         data = resp.json()
     except Exception as exc:
         raise click.ClickException(f"Verify request failed: {exc}") from exc
@@ -539,7 +643,7 @@ def cmd_cert_verify(url: str) -> None:
 def cmd_badge(slug: str, api_key: Optional[str]) -> None:
     """Print README badge markdown for an agent."""
     key = _require_api_key(api_key)
-    client = _make_client(key)
+    client = _make_org_client(key)
     try:
         # Confirm agent exists; use returned slug if the API normalizes it
         data = client.get(f"/v1/cli/agents/{slug}/")
@@ -548,9 +652,11 @@ def cmd_badge(slug: str, api_key: Optional[str]) -> None:
     finally:
         client.close()
 
-    canonical_slug = data.get("slug") or data.get("ans_id") or slug
-    badge_url = f"https://trustmodel.ai/badge/{canonical_slug}.svg"
-    agent_url = f"https://trustmodel.ai/agents/{canonical_slug}"
+    # Use the URLs the gateway returns: the badge is served by the API host
+    # (/v1/public/badge/<slug>.svg), not trustmodel.ai.
+    canonical_slug = data.get("slug") or slug
+    badge_url = data.get("badge_url") or f"{_API_BASE}/v1/public/badge/{canonical_slug}.svg"
+    agent_url = data.get("registry_url") or f"https://app.trustmodel.ai/agents/{canonical_slug}"
     markdown = f"[![TrustScore]({badge_url})]({agent_url})"
 
     click.echo("Add to your README:")
@@ -568,10 +674,14 @@ def cmd_badge(slug: str, api_key: Optional[str]) -> None:
 
 @cli.command("certify")
 @click.argument("agent")
-@click.option("--evaluation-run-id", type=int, default=None, help="Evaluation run id to mint the cert from.")
+@click.option(
+    "--evaluation-run-id", type=int, default=None, help="Evaluation run id to mint the cert from."
+)
 @click.option("--subject-agent-id", default=None, help="Optional agent identifier to bind.")
 @click.option("--auditor-slug", default=None, help="Optional auditor slug.")
-@click.option("--validity-days", type=int, default=None, help="Cert lifetime in days (1–825; default 90).")
+@click.option(
+    "--validity-days", type=int, default=None, help="Cert lifetime in days (1–825; default 90)."
+)
 @click.option("--verify-only", is_flag=True, default=False, help="Skip issuance; only verify.")
 @click.option("--api-key", default=None, help=f"API key. Defaults to ${API_KEY_ENV_VAR}.")
 @click.option(
@@ -670,8 +780,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     certify_p.add_argument("--validity-days", type=int, dest="validity_days")
     certify_p.add_argument("--verify-only", action="store_true", dest="verify_only")
     certify_p.add_argument("--api-key", dest="api_key")
-    certify_p.add_argument("--environment", default="production",
-                            choices=["local", "qa", "production"])
+    certify_p.add_argument(
+        "--environment", default="production", choices=["local", "qa", "production"]
+    )
     certify_p.add_argument("--base-url", dest="base_url")
 
     args = parser.parse_args(argv)
