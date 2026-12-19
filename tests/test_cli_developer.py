@@ -202,3 +202,54 @@ def test_badge_uses_the_url_the_gateway_returns(monkeypatch):
         result = _run("badge", "--agent", "abc.bot")
     assert result.exit_code == 0, result.output
     assert f"[![TrustScore]({badge})](https://app.trustmodel.ai/agents/abc.bot)" in result.output
+
+
+def test_agent_list_fetches_all_pages(monkeypatch):
+    monkeypatch.setenv(cli_mod.API_KEY_ENV_VAR, KEY)
+    monkeypatch.setenv(cli_mod.ORG_ENV_VAR, ORG)
+    with patch.object(cli_mod, "TrustModelClient") as clients:
+        clients.return_value.get.side_effect = [
+            {"agents": [{"slug": "first", "ans_id": "ANS-00000001"}], "total": 2},
+            {"agents": [{"slug": "second", "ans_id": "ANS-00000002"}], "total": 2},
+        ]
+        result = _run("agent", "list")
+    assert result.exit_code == 0, result.output
+    assert "first" in result.output and "second" in result.output
+    assert clients.return_value.get.call_args_list[1].kwargs["params"]["offset"] == 1
+
+
+def test_qa_org_commands_use_qa(monkeypatch):
+    monkeypatch.setenv(cli_mod.API_KEY_ENV_VAR, KEY)
+    monkeypatch.setenv(cli_mod.ORG_ENV_VAR, ORG)
+    with patch.object(cli_mod, "TrustModelClient") as clients:
+        clients.return_value.get.return_value = {"agents": []}
+        result = _run("--environment", "qa", "agent", "list")
+    assert result.exit_code == 0, result.output
+    assert clients.call_args.kwargs["base_url"] == cli_mod.ENVIRONMENT_URLS["qa"]
+
+
+def test_explicit_root_overrides_environment_for_scan():
+    with patch.object(
+        cli_mod.requests, "post", return_value=_resp(200, {"trust_score": 0})
+    ) as post:
+        result = _run(
+            "--environment",
+            "qa",
+            "--base-url",
+            "http://localhost:8123/",
+            "scan",
+            "--model",
+            "test",
+            "--json-output",
+        )
+    assert result.exit_code == 0, result.output
+    assert post.call_args.args[0] == "http://localhost:8123/v1/public/quick-scan/"
+
+
+def test_qa_login_and_verify_use_qa():
+    with patch.object(cli_mod.requests, "get", return_value=_resp(501)) as get:
+        _run("--environment", "qa", "login")
+        assert get.call_args.args[0].startswith(cli_mod.ENVIRONMENT_URLS["qa"])
+    with patch.object(cli_mod.requests, "get", return_value=_resp(404)) as get:
+        _run("--environment", "qa", "cert", "verify", "--agent", "agent.test")
+        assert get.call_args.args[0].startswith(cli_mod.ENVIRONMENT_URLS["qa"])

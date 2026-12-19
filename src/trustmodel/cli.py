@@ -43,7 +43,7 @@ import time
 import webbrowser
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import click
 import requests
@@ -62,7 +62,7 @@ _API_BASE = "https://api.trustmodel.ai"
 
 ENVIRONMENT_URLS = {
     "local": "http://localhost:8000",
-    "qa": "https://api-trustmodel.pdxqa.com",
+    "qa": "https://api-trustmodel-az.pdxqa.com",
     "production": _API_BASE,
 }
 
@@ -160,17 +160,36 @@ def _require_api_key(api_key: Optional[str]) -> str:
     return key
 
 
+def _api_base() -> str:
+    """Resolve the root command's destination for SDK and direct HTTP calls."""
+    context = click.get_current_context(silent=True)
+    options = (context.find_root().obj or {}) if context else {}
+    return options.get("base_url") or ENVIRONMENT_URLS[options.get("environment", "production")]
+
+
 def _make_client(
     api_key: str, environment: str = "production", base_url: Optional[str] = None
 ) -> TrustModelClient:
     if base_url:
         return TrustModelClient(api_key=api_key, base_url=base_url)
+    context = click.get_current_context(silent=True)
+    root_options = (context.find_root().obj or {}) if context else {}
+    if root_options.get("base_url"):
+        return TrustModelClient(api_key=api_key, base_url=root_options["base_url"])
+    if environment != "production":
+        return TrustModelClient(api_key=api_key, base_url=ENVIRONMENT_URLS[environment])
+    base = _api_base()
+    if base != _API_BASE:
+        return TrustModelClient(api_key=api_key, base_url=base)
     return TrustModelClient(api_key=api_key, environment=environment)
 
 
 def _make_org_client(api_key: str) -> TrustModelClient:
     """Client for the org-scoped developer endpoints (sends X-Organization-ID)."""
-    return TrustModelClient(api_key=api_key, organization_id=_require_org())
+    options = {"api_key": api_key, "organization_id": _require_org()}
+    if _api_base() != _API_BASE:
+        options["base_url"] = _api_base()
+    return TrustModelClient(**options)
 
 
 def _grade(score: float) -> str:
@@ -247,8 +266,31 @@ def _print_scan_box(
 
 @click.group()
 @click.version_option(package_name="trustmodel")
-def cli() -> None:
+@click.option(
+    "--environment",
+    default="production",
+    type=click.Choice(list(ENVIRONMENT_URLS)),
+    help="API environment (default: production).",
+)
+@click.option("--base-url", default=None, help="API root; overrides --environment.")
+@click.pass_context
+def cli(ctx: click.Context, environment: str, base_url: Optional[str]) -> None:
     """TrustModel CLI — AI assurance from the command line."""
+    if base_url:
+        parsed = urlparse(base_url)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise click.BadParameter(
+                "Use an HTTP(S) API root without credentials, query, or fragment.",
+                param_hint="--base-url",
+            )
+    ctx.obj = {"environment": environment, "base_url": base_url.rstrip("/") if base_url else None}
 
 
 # ---------------------------------------------------------------------------
@@ -261,7 +303,7 @@ def cmd_login() -> None:
     """Authenticate via device flow and save your API key."""
     # 1. Start the device auth flow
     try:
-        resp = requests.get(f"{_API_BASE}/v1/cli/auth/start/", timeout=15)
+        resp = requests.get(f"{_api_base()}/v1/cli/auth/start/", timeout=15)
         if resp.status_code == 501:
             # Browser login is not built yet (TRUS-2835); say what to do instead.
             raise click.ClickException(
@@ -289,7 +331,7 @@ def cmd_login() -> None:
 
     # 2. Poll until complete or error
     click.echo("Waiting for browser confirmation", nl=False)
-    poll_url = f"{_API_BASE}/v1/cli/auth/poll/{device_code}/"
+    poll_url = f"{_api_base()}/v1/cli/auth/poll/{device_code}/"
     while True:
         time.sleep(3)
         click.echo(".", nl=False)
@@ -361,7 +403,7 @@ def cmd_scan(model: str, prompt: Optional[str], json_output: bool) -> None:
     if prompt:
         payload["prompt"] = prompt
     try:
-        resp = requests.post(f"{_API_BASE}/v1/public/quick-scan/", json=payload, timeout=60)
+        resp = requests.post(f"{_api_base()}/v1/public/quick-scan/", json=payload, timeout=60)
         resp.raise_for_status()
         data = resp.json()
     except Exception as exc:
@@ -467,13 +509,20 @@ def cmd_agent_list(api_key: Optional[str]) -> None:
     key = _require_api_key(api_key)
     client = _make_org_client(key)
     try:
-        data = client.get("/v1/cli/agents/")
+        agents = []
+        offset = 0
+        while True:
+            data = client.get("/v1/cli/agents/", params={"limit": 100, "offset": offset})
+            batch = data.get("agents") or []
+            agents.extend(batch)
+            offset += len(batch)
+            if not batch or offset >= data.get("total", offset):
+                break
     except TrustModelError as exc:
         raise click.ClickException(str(exc)) from exc
     finally:
         client.close()
 
-    agents: List[Dict[str, Any]] = data.get("agents") or []
     if not agents:
         click.echo("No agents found.")
         return
@@ -606,7 +655,7 @@ def cmd_cert_verify(agent: str) -> None:
     """
     try:
         resp = requests.get(
-            f"{_API_BASE}/v1/verify/{quote(agent, safe='')}/",
+            f"{_api_base()}/v1/verify/{quote(agent, safe='')}/",
             headers={"Accept": "application/json"},
             timeout=15,
         )
@@ -655,7 +704,7 @@ def cmd_badge(slug: str, api_key: Optional[str]) -> None:
     # Use the URLs the gateway returns: the badge is served by the API host
     # (/v1/public/badge/<slug>.svg), not trustmodel.ai.
     canonical_slug = data.get("slug") or slug
-    badge_url = data.get("badge_url") or f"{_API_BASE}/v1/public/badge/{canonical_slug}.svg"
+    badge_url = data.get("badge_url") or f"{_api_base()}/v1/public/badge/{canonical_slug}.svg"
     agent_url = data.get("registry_url") or f"https://app.trustmodel.ai/agents/{canonical_slug}"
     markdown = f"[![TrustScore]({badge_url})]({agent_url})"
 
