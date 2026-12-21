@@ -37,10 +37,11 @@ dependencies = [
     "python-dateutil>=2.8.0",
     "eval-type-backport>=0.2.0; python_version<'3.10'",
     "importlib-metadata>=4.0.0; python_version<'3.8'",
+    "click>=8.0.0",
 ]
 
 [project.scripts]
-trustmodel = "trustmodel.cli:main"
+trustmodel = "trustmodel.cli:cli"
 
 [project.optional-dependencies]
 # Auto-capture AI agent traces and stream them to TrustModel.
