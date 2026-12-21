@@ -54,3 +54,9 @@ b497debadeea44d7bb5f3cb516c57baf68d08616:examples/agp_oauth_decide_e2e.py:trustm
 5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:trustmodel-oauth-client-secret:62
 5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:generic-api-key:75
 5b92c6261bae90929e08e4f6e6baf2e01ae88210:examples/edge_oauth_decide_e2e.py:trustmodel-oauth-client-secret:75
+#
+# TRUS-2835, 19 Dec 2026: synthetic API key in the first commit of
+# tests/test_cli_developer.py ("tm-test-abc12345_" + "s" * 32, a mocked client,
+# never sent anywhere). Replaced by the "tm-test-key" placeholder in the next
+# commit; this pins only the old line so history scans pass.
+d3823f2f9bef6511a791e180f643a06cfe0d7cbf:tests/test_cli_developer.py:generic-api-key:19

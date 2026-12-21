@@ -405,3 +405,114 @@ class TestEvalRealClient:
         out = json.loads(capsys.readouterr().out)
         assert rc == EXIT_NO_SCORE
         assert out["passed"] is False
+
+
+class TestEvalClickEntryPoint:
+    """``trustmodel eval`` through the installed entry point (``trustmodel.cli:cli``)."""
+
+    def _invoke(self, argv, client, tmp_path):
+        from click.testing import CliRunner
+
+        from trustmodel.cli import cli
+
+        out_file = tmp_path / "result.json"
+        with patch("trustmodel.cli.TrustModelClient", return_value=client) as ctor:
+            result = CliRunner().invoke(cli, [*argv, "--output", str(out_file)])
+        out = json.loads(out_file.read_text()) if out_file.exists() else None
+        return result, out, ctor
+
+    def test_entry_point_is_the_click_group(self):
+        from pathlib import Path
+
+        pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+        assert 'trustmodel = "trustmodel.cli:cli"' in pyproject.read_text()
+
+    @pytest.mark.parametrize(
+        "score, code",
+        [(82.5, EXIT_PASSED), (65.0, EXIT_BELOW_THRESHOLD)],
+    )
+    def test_exit_code_follows_the_score(self, trace_file, tmp_path, score, code):
+        result, out, _ = self._invoke(
+            _args(trace_file), _client(_detail("completed", score)), tmp_path
+        )
+        assert result.exit_code == code
+        assert out["overall_score"] == score
+
+    def test_unscored_run_is_exit_3(self, trace_file, tmp_path):
+        result, out, _ = self._invoke(
+            _args(trace_file, "--fail-below", "0"),
+            _client(_detail("completed", 0.0, categories=0)),
+            tmp_path,
+        )
+        assert result.exit_code == EXIT_NO_SCORE
+        assert out["passed"] is False
+
+    def test_missing_required_option_is_usage(self, trace_file, tmp_path):
+        result, _, _ = self._invoke(["eval", "--trace-file", trace_file], _client(), tmp_path)
+        assert result.exit_code == EXIT_USAGE
+
+    def test_bad_threshold_is_usage(self, trace_file, tmp_path):
+        result, out, ctor = self._invoke(
+            _args(trace_file, "--fail-below", "101"), _client(), tmp_path
+        )
+        assert result.exit_code == EXIT_USAGE
+        ctor.assert_not_called()
+
+    def test_missing_key_is_usage(self, trace_file, tmp_path, monkeypatch):
+        monkeypatch.delenv("TRUSTMODEL_API_KEY")
+        result, _, ctor = self._invoke(_args(trace_file), _client(), tmp_path)
+        assert result.exit_code == EXIT_USAGE
+        ctor.assert_not_called()
+
+    def test_agent_id_and_frameworks_reach_the_request(self, trace_file, tmp_path):
+        client = _client(_detail("completed", 90.0))
+        result, _, _ = self._invoke(
+            _args(
+                trace_file,
+                "--agent-id",
+                "kairos-claims-agent",
+                "--framework",
+                "owasp-asi",
+                "--framework",
+                "nist-ai-rmf",
+            ),
+            client,
+            tmp_path,
+        )
+        assert result.exit_code == EXIT_PASSED
+        kwargs = client.agentic.evaluate.call_args[1]
+        assert kwargs["governed_agent"] == "kairos-claims-agent"
+        assert kwargs["frameworks"] == ["owasp-asi", "nist-ai-rmf"]
+
+    def test_no_framework_sends_none(self, trace_file, tmp_path):
+        client = _client(_detail("completed", 90.0))
+        self._invoke(_args(trace_file), client, tmp_path)
+        assert client.agentic.evaluate.call_args[1]["frameworks"] is None
+
+    def test_own_base_url_wins(self, trace_file, tmp_path):
+        _, _, ctor = self._invoke(
+            _args(trace_file, "--base-url", "https://api.example.test"),
+            _client(_detail("completed", 90.0)),
+            tmp_path,
+        )
+        assert ctor.call_args[1]["base_url"] == "https://api.example.test"
+
+    def test_root_environment_applies(self, trace_file, tmp_path):
+        _, _, ctor = self._invoke(
+            ["--environment", "qa", *_args(trace_file)],
+            _client(_detail("completed", 90.0)),
+            tmp_path,
+        )
+        assert ctor.call_args[1]["environment"] == "qa"
+
+    def test_root_base_url_applies(self, trace_file, tmp_path):
+        _, _, ctor = self._invoke(
+            ["--base-url", "https://api.example.test/", *_args(trace_file)],
+            _client(_detail("completed", 90.0)),
+            tmp_path,
+        )
+        assert ctor.call_args[1]["base_url"] == "https://api.example.test"
+
+    def test_default_is_production(self, trace_file, tmp_path):
+        _, _, ctor = self._invoke(_args(trace_file), _client(_detail("completed", 90.0)), tmp_path)
+        assert ctor.call_args[1] == {"api_key": "tm-test-key", "environment": "production"}
