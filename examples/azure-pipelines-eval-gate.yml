@@ -1,0 +1,43 @@
+# TrustModel eval gate for Azure DevOps (TRUS-2870).
+# See docs/azure-devops-eval-gate.md.
+#
+# Needs a variable group "trustmodel" with the secret TRUSTMODEL_API_KEY.
+# Replace the test-scenario step with your own; it must write the agent trace.
+
+trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  - group: trustmodel
+
+steps:
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: "3.11"
+
+  - script: python -m pip install --upgrade trustmodel
+    displayName: Install TrustModel CLI
+
+  - script: python tests/run_agent_scenario.py --trace-out $(Build.ArtifactStagingDirectory)/trace.json
+    displayName: Run agent test scenario
+
+  - script: >
+      trustmodel eval
+      --trace-file $(Build.ArtifactStagingDirectory)/trace.json
+      --goal "Answer a prior-authorization question for a test member"
+      --name "$(Build.DefinitionName) $(Build.BuildNumber)"
+      --agent-framework langchain
+      --fail-below 70
+      --output $(Build.ArtifactStagingDirectory)/trustmodel-result.json
+    displayName: TrustModel eval gate
+    env:
+      TRUSTMODEL_API_KEY: $(TRUSTMODEL_API_KEY)
+
+  - task: PublishPipelineArtifact@1
+    condition: always()
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)/trustmodel-result.json
+      artifact: trustmodel-result
