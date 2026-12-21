@@ -132,9 +132,9 @@ def _add_eval_parser(sub: Any) -> None:
     ev.add_argument(
         "--agent-id",
         help=(
-            "Your agent's slug (or id) in TrustModel, the same value as the OTel "
-            "resource attribute trustmodel.agent_id. The agent must be registered; "
-            "the run then appears on its history."
+            "The agent's slug, as shown in the TrustModel console under Agents "
+            "(or its id). The agent must be registered; the run then appears on "
+            "its history."
         ),
     )
     ev.add_argument("--agent-model", help='Model behind the agent, e.g. "gpt-4o".')
@@ -215,6 +215,21 @@ def _error_reason(exc: TrustModelError) -> str:
     return reason
 
 
+def _has_measured_score(detail: Any) -> bool:
+    """True when the completed run carries a score that was actually measured.
+
+    A non-zero score is measured. A 0.0 counts only when the summary reports
+    at least one scored category; a missing or zero count is treated as no
+    score, so an unscored run can never pass the gate.
+    """
+    if detail.overall_score is None:
+        return False
+    if detail.overall_score:
+        return True
+    categories = (detail.summary or {}).get("categories_evaluated")
+    return isinstance(categories, int) and categories > 0
+
+
 def _wait_for_result(
     client: TrustModelClient, run_id: int, timeout: int, poll_interval: int
 ) -> Any:
@@ -292,8 +307,6 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             return EXIT_NO_SCORE
 
         result["status"] = detail.status
-        result["overall_score"] = detail.overall_score
-        result["grade"] = detail.grade
 
         if detail.status != _COMPLETED:
             if detail.status in _NO_SCORE_STATUSES:
@@ -303,12 +316,19 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             _emit(result, args.output)
             return EXIT_NO_SCORE
 
-        # A completed run with no overall score measured nothing: fail closed,
-        # never read it as a pass (or as 0, which is a real failing score).
-        if detail.overall_score is None:
+        # A completed run that measured nothing must fail closed, never read as
+        # a pass (--fail-below 0) or as a real failing score. The server stores
+        # overall_score with a 0.0 default, so "unscored" arrives as 0.0 with no
+        # scored categories, not as None.
+        if not _has_measured_score(detail):
             result["reason"] = "evaluation completed without a measured score"
             _emit(result, args.output)
             return EXIT_NO_SCORE
+
+        # Only a measured score (and its grade) is reported: the server sends
+        # 0.0 and an "F" for runs that scored nothing.
+        result["overall_score"] = detail.overall_score
+        result["grade"] = detail.grade
 
         result["passed"] = detail.overall_score >= args.fail_below
         result["reason"] = (

@@ -18,7 +18,8 @@ steps:
     inputs:
       versionSpec: "3.11"
 
-  - script: python -m pip install --upgrade trustmodel
+  # Pin the version: this job holds your API key.
+  - script: python -m pip install "trustmodel==3.11.0"
     displayName: Install TrustModel CLI
 
   - script: python tests/run_agent_scenario.py --trace-out $(Build.ArtifactStagingDirectory)/trace.json

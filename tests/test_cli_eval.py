@@ -32,15 +32,22 @@ def _created(run_id=42):
     return AgenticEvaluation(evaluation_run_id=run_id, status="processing", message="started")
 
 
-def _detail(status, score=None, run_id=42, pct=0):
+def _detail(status, score=0.0, run_id=42, pct=0, categories=None):
+    """Shaped like aurora-gateway's SDK detail view: overall_score is a
+    non-null FloatField (default 0.0), so an unscored run arrives as 0.0 with
+    summary.categories_evaluated == 0."""
+    if categories is None:
+        categories = 3 if score else 0
+    completed = status == "completed"
     return AgenticEvaluationDetail(
         id=run_id,
         status=status,
         overall_score=score,
         completion_percentage=pct,
-        grade="B" if status == "completed" and score is not None else None,
+        grade=("B" if score else "F") if completed else None,
         created_at="2026-12-21T00:00:00Z",
         updated_at="2026-12-21T00:00:00Z",
+        summary={"overall_score": score or 0.0, "categories_evaluated": categories},
     )
 
 
@@ -149,9 +156,30 @@ class TestEvalGate:
         assert out["threshold"] == 80.0
 
     def test_measured_zero_is_a_failing_score_not_missing(self, trace_file, capsys):
-        rc, out = _run(_args(trace_file), _client(_detail("completed", 0.0)), capsys)
+        rc, out = _run(_args(trace_file), _client(_detail("completed", 0.0, categories=3)), capsys)
         assert rc == EXIT_BELOW_THRESHOLD
         assert out["overall_score"] == 0.0
+
+    @pytest.mark.parametrize("threshold", ["70", "0"])
+    def test_server_shaped_unscored_run_is_no_score(self, trace_file, capsys, threshold):
+        # The server's unscored shape: 0.0 with no scored categories. It must
+        # never read as below threshold, and never as a pass at --fail-below 0.
+        rc, out = _run(
+            _args(trace_file, "--fail-below", threshold),
+            _client(_detail("completed", 0.0, categories=0)),
+            capsys,
+        )
+        assert rc == EXIT_NO_SCORE
+        assert out["passed"] is False
+        assert out["overall_score"] is None
+        assert out["grade"] is None
+        assert out["reason"] == "evaluation completed without a measured score"
+
+    def test_zero_without_a_category_count_is_no_score(self, trace_file, capsys):
+        detail = _detail("completed", 0.0)
+        detail.summary = {}
+        rc, out = _run(_args(trace_file, "--fail-below", "0"), _client(detail), capsys)
+        assert rc == EXIT_NO_SCORE
 
     def test_completed_without_score_fails_closed(self, trace_file, capsys):
         rc, out = _run(
@@ -168,6 +196,8 @@ class TestEvalGate:
         assert rc == EXIT_NO_SCORE
         assert out["status"] == status
         assert out["passed"] is False
+        # The server sends 0.0 for a run that never scored: not reported.
+        assert out["overall_score"] is None
         assert client.agentic.get.call_count == 1
 
     def test_retryable_failure_keeps_waiting(self, trace_file, capsys):
@@ -239,6 +269,15 @@ class TestEvalErrors:
         assert out["reason"] == (
             "error: HTTP 400: governed_agent: No GovernedAgent with slug or id 'x'."
         )
+
+    def test_error_with_detail_reports_only_the_message(self, trace_file, capsys):
+        client = MagicMock()
+        client.agentic.evaluate.side_effect = APIError(
+            "Trace file not found", status_code=400, response={"detail": "Trace file not found"}
+        )
+        rc, out = _run(_args(trace_file), client, capsys)
+        assert rc == EXIT_NO_SCORE
+        assert out["reason"] == "error: Trace file not found"
 
     def test_client_error_is_no_score_not_below_threshold(self, trace_file, capsys):
         with patch("trustmodel.cli.TrustModelClient", side_effect=TrustModelError("bad key")):
@@ -343,6 +382,7 @@ class TestEvalRealClient:
             "trustmodel.endpoints.agentic.tqdm"
         ):
             put.return_value = Mock(raise_for_status=Mock())
+            get.responses = responses
             yield get, post, put
 
     def test_end_to_end_pass(self, http, trace_file, capsys):
@@ -355,3 +395,13 @@ class TestEvalRealClient:
         assert evaluate_body["governed_agent"] == "kairos-claims-agent"
         assert evaluate_body["file_path"] == "agent-traces/x.json"
         assert put.call_args[0][0] == SIGNED_URL
+
+    def test_end_to_end_unscored_run_never_passes(self, http, trace_file, capsys):
+        get, _, _ = http
+        get.responses["/sdk/v1/agentic/evaluations/42/"] = _detail(
+            "completed", 0.0, categories=0
+        ).model_dump()
+        rc = main(_args(trace_file, "--fail-below", "0"))
+        out = json.loads(capsys.readouterr().out)
+        assert rc == EXIT_NO_SCORE
+        assert out["passed"] is False

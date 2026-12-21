@@ -13,8 +13,8 @@ What one run does:
 
 > **Data notice.** The trace carries your prompts, model outputs and tool
 > results. TrustModel stores it and sends it to its scoring models. **Do not
-> upload real patient data (PHI) until your BAA with TrustModel is signed.**
-> Use test or de-identified scenarios in CI.
+> upload real patient data (PHI).** Use synthetic or de-identified test
+> scenarios in CI.
 
 ## Before you start
 
@@ -23,7 +23,7 @@ What one run does:
 | A TrustModel API key (`tm-...`) | TrustModel console → API Keys, in your own organization. |
 | Credits | Each run is billed as one agent trace evaluation. |
 | A trace file from your test run | See [The trace file](#the-trace-file). |
-| Your agent's slug (optional) | TrustModel console → Agents. The same value you set as `trustmodel.agent_id` for OpenTelemetry. With it, each pipeline score appears on the agent's history. |
+| Your agent's slug (optional) | TrustModel console → Agents: use the slug shown there. With it, each pipeline score appears on the agent's history. |
 
 ## 1. Store the API key as a secret
 
@@ -47,7 +47,7 @@ steps:
     inputs:
       versionSpec: "3.11"
 
-  - script: python -m pip install --upgrade trustmodel
+  - script: python -m pip install "trustmodel==3.11.0"
     displayName: Install TrustModel CLI
 
   # Your own test stage: run the agent on a test scenario and write its trace.
@@ -82,7 +82,7 @@ A complete file is in `examples/azure-pipelines-eval-gate.yml`.
 |---|---|
 | `--trace-file` | Required. The trace file (`.json` or `.jsonl`, up to 50 MB). |
 | `--goal`, `--name`, `--agent-framework` | Required. What the agent was asked to do, a name for the run, and the framework (for example `langchain`). |
-| `--agent-id` | Your agent's slug (or id) in TrustModel. The agent must already be registered: an unknown slug stops the step (exit `3`) before anything is charged. |
+| `--agent-id` | The agent's slug as shown in the TrustModel console under Agents (or its id). The agent must already be registered: an unknown slug stops the step (exit `3`) before anything is charged. |
 | `--agent-model` | The model behind the agent, for example `gpt-4o`. |
 | `--framework` | A compliance framework to evaluate against, for example `owasp-asi`. Repeat it for several. |
 | `--fail-below` | The threshold, 0–100. Default `70`. A score equal to it passes. |
