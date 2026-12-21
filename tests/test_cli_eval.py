@@ -127,7 +127,8 @@ class TestEvalGate:
         kwargs = client.agentic.evaluate.call_args[1]
         assert kwargs["file_path"] == trace_file
         assert kwargs["agent_framework"] == "langchain"
-        assert kwargs["agent_id"] == "kairos-claims-agent"
+        assert kwargs["governed_agent"] == "kairos-claims-agent"
+        assert "agent_id" not in kwargs
         assert kwargs["agent_model"] == "gpt-4o"
         assert kwargs["frameworks"] == ["owasp-asi", "nist-ai-rmf"]
         client.agentic.get.assert_called_with(42)
@@ -225,6 +226,19 @@ class TestEvalErrors:
         rc, out = _run(_args(trace_file), client, capsys)
         assert rc == EXIT_NO_SCORE
         assert out["evaluation_run_id"] == 7
+
+    def test_unknown_agent_reports_the_server_field_error(self, trace_file, capsys):
+        client = MagicMock()
+        client.agentic.evaluate.side_effect = APIError(
+            "HTTP 400",
+            status_code=400,
+            response={"governed_agent": ["No GovernedAgent with slug or id 'x'."]},
+        )
+        rc, out = _run(_args(trace_file, "--agent-id", "x"), client, capsys)
+        assert rc == EXIT_NO_SCORE
+        assert out["reason"] == (
+            "error: HTTP 400: governed_agent: No GovernedAgent with slug or id 'x'."
+        )
 
     def test_client_error_is_no_score_not_below_threshold(self, trace_file, capsys):
         with patch("trustmodel.cli.TrustModelClient", side_effect=TrustModelError("bad key")):
@@ -338,6 +352,6 @@ class TestEvalRealClient:
         assert rc == EXIT_PASSED
         assert out["overall_score"] == 77.0
         evaluate_body = post.call_args_list[-1][1]["data"]
-        assert evaluate_body["agent_id"] == "kairos-claims-agent"
+        assert evaluate_body["governed_agent"] == "kairos-claims-agent"
         assert evaluate_body["file_path"] == "agent-traces/x.json"
         assert put.call_args[0][0] == SIGNED_URL

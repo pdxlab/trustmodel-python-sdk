@@ -23,7 +23,7 @@ What one run does:
 | A TrustModel API key (`tm-...`) | TrustModel console → API Keys, in your own organization. |
 | Credits | Each run is billed as one agent trace evaluation. |
 | A trace file from your test run | See [The trace file](#the-trace-file). |
-| Your agent's id (optional) | TrustModel console → Agents. With it, each pipeline score appears on the agent's history. |
+| Your agent's slug (optional) | TrustModel console → Agents. The same value you set as `trustmodel.agent_id` for OpenTelemetry. With it, each pipeline score appears on the agent's history. |
 
 ## 1. Store the API key as a secret
 
@@ -82,7 +82,7 @@ A complete file is in `examples/azure-pipelines-eval-gate.yml`.
 |---|---|
 | `--trace-file` | Required. The trace file (`.json` or `.jsonl`, up to 50 MB). |
 | `--goal`, `--name`, `--agent-framework` | Required. What the agent was asked to do, a name for the run, and the framework (for example `langchain`). |
-| `--agent-id` | Your agent's id in TrustModel. |
+| `--agent-id` | Your agent's slug (or id) in TrustModel. The agent must already be registered: an unknown slug stops the step (exit `3`) before anything is charged. |
 | `--agent-model` | The model behind the agent, for example `gpt-4o`. |
 | `--framework` | A compliance framework to evaluate against, for example `owasp-asi`. Repeat it for several. |
 | `--fail-below` | The threshold, 0–100. Default `70`. A score equal to it passes. |

@@ -131,7 +131,11 @@ def _add_eval_parser(sub: Any) -> None:
     )
     ev.add_argument(
         "--agent-id",
-        help="Your agent's id in TrustModel, so the score appears on its history.",
+        help=(
+            "Your agent's slug (or id) in TrustModel, the same value as the OTel "
+            "resource attribute trustmodel.agent_id. The agent must be registered; "
+            "the run then appears on its history."
+        ),
     )
     ev.add_argument("--agent-model", help='Model behind the agent, e.g. "gpt-4o".')
     ev.add_argument(
@@ -192,6 +196,25 @@ def _emit(result: Dict[str, Any], output: Optional[str]) -> None:
             fh.write(text + "\n")
 
 
+def _error_reason(exc: TrustModelError) -> str:
+    """The error for the result JSON, with the server's field errors.
+
+    A 400 from a serializer (e.g. an unknown agent) has no ``detail``, so the
+    SDK message is only "HTTP 400"; the field messages say what to fix. They
+    are the server's validation text, never trace content.
+    """
+    reason = f"error: {exc}"
+    body = exc.response
+    if isinstance(body, dict) and "detail" not in body:
+        fields = "; ".join(
+            f"{key}: {' '.join(str(v) for v in val) if isinstance(val, list) else val}"
+            for key, val in body.items()
+        )
+        if fields:
+            reason = f"{reason}: {fields}"
+    return reason
+
+
 def _wait_for_result(
     client: TrustModelClient, run_id: int, timeout: int, poll_interval: int
 ) -> Any:
@@ -242,7 +265,11 @@ def _cmd_eval(args: argparse.Namespace) -> int:
                 agent_framework=args.agent_framework,
                 agent_model=args.agent_model,
                 frameworks=args.frameworks,
-                agent_id=args.agent_id,
+                # The server binds a run to an agent through governed_agent
+                # (slug or UUID, checked against the key's organization, refused
+                # with a 400 before any charge when unknown); it does not read
+                # agent_id on this endpoint.
+                governed_agent=args.agent_id,
             )
             result["evaluation_run_id"] = created.evaluation_run_id
             result["status"] = created.status
@@ -251,7 +278,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
                 client, created.evaluation_run_id, args.timeout, args.poll_interval
             )
         except TrustModelError as exc:
-            result["reason"] = f"error: {exc}"
+            result["reason"] = _error_reason(exc)
             _emit(result, args.output)
             return EXIT_NO_SCORE
         except requests.exceptions.RequestException as exc:
