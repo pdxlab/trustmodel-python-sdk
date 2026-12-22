@@ -5,9 +5,25 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [Unreleased]
+## [3.11.0] - 2026-12-22
+
+A **minor** release: new CLI commands and new optional arguments and fields.
+Existing calls and existing `trustmodel certify` usage are unchanged.
 
 ### Added
+
+- **A Click-based `trustmodel` CLI (TRUS-2835, TRUS-2836, TRUS-2837).** New
+  commands: `whoami`, `scan` (a heuristic preview score for a model, no
+  account needed), `agent register | list | status`,
+  `cert issue | embed | verify`, `badge` and `login`.
+  - Authenticated commands read the key from `--api-key`, then
+    `TRUSTMODEL_API_KEY`, then `~/.trustmodel/credentials` (created `0600`).
+    Org-scoped commands also need `TRUSTMODEL_ORGANIZATION_ID`.
+  - `login` is not available yet: it says so and tells you to create an API
+    key in the console instead.
+  - `cert issue` only saves a real PEM. While the server reports issuance as
+    pending, it exits with an error and writes nothing.
+  - `trustmodel certify` still works as before.
 
 - **`trustmodel eval`, a CI/CD gate for any pipeline (TRUS-2870).** It
   uploads an agent trace, waits for the score and exits non-zero when the
@@ -36,9 +52,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   - Older servers that don't send these fields still parse: the new
     fields are `None`.
 
+### Changed
+
+- **`click>=8.0.0` is now a required dependency** (TRUS-2835). The
+  `trustmodel` command's entry point is now `trustmodel.cli:cli`.
+
 ### Security
 
-- **Releases carry PyPI attestations (TRUS-2754).** From the next release,
+- **Releases carry PyPI attestations (TRUS-2754).** From this release on,
   each wheel and sdist on PyPI and TestPyPI has a signed attestation that
   names this repository and the workflow that published it, shown on the
   file's page on PyPI. 3.10.1 and earlier have none.
