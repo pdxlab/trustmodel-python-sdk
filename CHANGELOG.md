@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ### Added
 
+- **`trustmodel eval`, a CI/CD gate for any pipeline (TRUS-2870).** It
+  uploads an agent trace, waits for the score and exits non-zero when the
+  score is below `--fail-below` (default 70), so a pipeline without GitHub,
+  such as Azure DevOps, can stop a deploy.
+  - Exit codes: `0` passed, `1` below the threshold, `2` usage error, `3` no
+    score (API error, failed or timed-out evaluation, or a completed run with
+    no measured score, which never counts as a pass).
+  - `--output` writes the result JSON. It holds ids, status and scores only,
+    never trace content or report links.
+  - Setup guide: `docs/azure-devops-eval-gate.md`.
+
 - **Compliance scope on agent-trace results (TRUS-2780).** A compliance
   result now says what it was checked against.
   - `client.agentic.evaluate(...)` takes two optional arguments:

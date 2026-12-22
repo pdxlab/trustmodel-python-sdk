@@ -88,6 +88,7 @@ Both exceptions subclass `TrustModelError`.
 - 🌍 **Framework Agnostic**: Works with any Python framework or standalone scripts
 - 🛰️ **Zero-Config Auto-Capture**: Add two lines (`auto_init`) and every OpenAI / Anthropic / LangChain / CrewAI / etc. call is automatically traced and evaluated
 - 🔖 **AgentCert**: Issue and verify cryptographic certificates for AI agents — `client.agentcert.issue()` / `.verify()` and the `trustmodel certify` CLI
+- 🚦 **CI/CD gate**: `trustmodel eval` fails a pipeline step when an agent trace scores below your threshold — works in Azure DevOps, GitLab or Jenkins ([guide](docs/azure-devops-eval-gate.md))
 
 ## Installation
 

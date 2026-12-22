@@ -17,6 +17,8 @@ Commands
   cert verify           — verify an agent's cert by ANS name (public, no auth)
   badge                 — print README badge markdown for an agent
   certify               — (legacy) issue + verify an AgentCert in one step
+  eval                  — evaluate an agent trace and fail below a score: a CI/CD
+                          gate for any pipeline (Azure DevOps, GitLab, Jenkins). TRUS-2870
 
 API-key resolution (all authed commands)
 -----------------------------------------
@@ -30,11 +32,16 @@ Organization (sent as ``X-Organization-ID``; the gateway requires it):
 
 Exit codes: 0 = ok · 1 = API error / verification failed · 2 = usage / missing key
 
+``eval`` has its own: 0 = score at or above the threshold · 1 = below it ·
+2 = usage / missing key · 3 = no score (API error, evaluation failed, timed out
+or no measured score). Any non-zero code fails a pipeline step.
+
 TRUS-2835 / TRUS-2836 / TRUS-2837 / TRUS-2824 / TRUS-2826
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import stat
@@ -792,6 +799,352 @@ def cmd_certify(
         client.close()
 
 
+# ─── eval: CI/CD gate (TRUS-2870) ───────────────────────────────────────────
+
+# Exit codes for ``eval``.
+EXIT_PASSED = 0
+EXIT_BELOW_THRESHOLD = 1
+EXIT_USAGE = 2
+EXIT_NO_SCORE = 3
+
+DEFAULT_FAIL_BELOW = 70.0
+DEFAULT_TIMEOUT_SECONDS = 1800
+DEFAULT_POLL_INTERVAL_SECONDS = 15
+
+# A run in one of these will never produce a score for this pipeline run.
+# ``payment_pending`` is held until credits arrive, which a CI job cannot wait
+# for, so it stops the gate rather than spinning until the timeout.
+_NO_SCORE_STATUSES = frozenset({"failed", "cancelled", "payment_pending", "payment_failed"})
+_COMPLETED = "completed"
+
+
+def _add_eval_parser(sub: Any) -> None:
+    ev = sub.add_parser(
+        "eval",
+        help="Evaluate an agent trace and fail below a score (CI/CD gate, TRUS-2870).",
+        description=(
+            "Upload an agent trace file for evaluation, wait for the score and "
+            "exit non-zero when it is below --fail-below. Works in any CI "
+            "system: Azure DevOps, GitLab, Jenkins, GitHub Actions."
+        ),
+    )
+    ev.add_argument(
+        "--trace-file",
+        required=True,
+        help="Agent trace file (.json or .jsonl) produced by your test run.",
+    )
+    ev.add_argument("--goal", required=True, help="What the agent was asked to do.")
+    ev.add_argument("--name", required=True, help="A name for this evaluation (e.g. build id).")
+    ev.add_argument(
+        "--agent-framework",
+        required=True,
+        help='Agent framework, e.g. "langchain".',
+    )
+    ev.add_argument(
+        "--agent-id",
+        help=(
+            "The agent's slug, as shown in the TrustModel console under Agents "
+            "(or its id). The agent must be registered; the run then appears on "
+            "its history."
+        ),
+    )
+    ev.add_argument("--agent-model", help='Model behind the agent, e.g. "gpt-4o".')
+    ev.add_argument(
+        "--framework",
+        dest="frameworks",
+        action="append",
+        help="Compliance framework slug to evaluate against; repeat for several.",
+    )
+    ev.add_argument(
+        "--fail-below",
+        type=float,
+        default=DEFAULT_FAIL_BELOW,
+        help=f"Fail when the score is below this, 0-100 (default {DEFAULT_FAIL_BELOW:g}).",
+    )
+    ev.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT_SECONDS,
+        help=f"Seconds to wait for the score (default {DEFAULT_TIMEOUT_SECONDS}).",
+    )
+    ev.add_argument(
+        "--poll-interval",
+        type=int,
+        default=DEFAULT_POLL_INTERVAL_SECONDS,
+        help=f"Seconds between status checks (default {DEFAULT_POLL_INTERVAL_SECONDS}).",
+    )
+    ev.add_argument("--output", help="Also write the JSON result to this file.")
+    ev.add_argument("--api-key", help=f"TrustModel API key. Defaults to ${API_KEY_ENV_VAR}.")
+    ev.add_argument(
+        "--environment",
+        default="production",
+        choices=["local", "qa", "production"],
+        help="API environment (default: production). Ignored if --base-url is set.",
+    )
+    ev.add_argument("--base-url", help="Explicit API root; overrides --environment.")
+    ev.set_defaults(func=_cmd_eval)
+
+
+def _validate_eval_args(args: argparse.Namespace) -> None:
+    if not 0 <= args.fail_below <= 100:
+        raise _UsageError("--fail-below must be between 0 and 100.")
+    if args.timeout < 1:
+        raise _UsageError("--timeout must be at least 1 second.")
+    if args.poll_interval < 1:
+        raise _UsageError("--poll-interval must be at least 1 second.")
+
+
+def _emit(result: Dict[str, Any], output: Optional[str]) -> None:
+    """Print the result and, when asked, write it to a file.
+
+    The result holds ids, status and scores only: no trace content, goal or
+    signed report URL, because CI logs are widely readable.
+    """
+    text = json.dumps(result, indent=2)
+    print(text)
+    if output:
+        with open(output, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+
+
+def _error_reason(exc: TrustModelError) -> str:
+    """The error for the result JSON, with the server's field errors.
+
+    A 400 from a serializer (e.g. an unknown agent) has no ``detail``, so the
+    SDK message is only "HTTP 400"; the field messages say what to fix. They
+    are the server's validation text, never trace content.
+    """
+    reason = f"error: {exc}"
+    body = exc.response
+    if isinstance(body, dict) and "detail" not in body:
+        fields = "; ".join(
+            f"{key}: {' '.join(str(v) for v in val) if isinstance(val, list) else val}"
+            for key, val in body.items()
+        )
+        if fields:
+            reason = f"{reason}: {fields}"
+    return reason
+
+
+def _has_measured_score(detail: Any) -> bool:
+    """True when the completed run carries a score that was actually measured.
+
+    A non-zero score is measured. A 0.0 counts only when the summary reports
+    at least one scored category; a missing or zero count is treated as no
+    score, so an unscored run can never pass the gate.
+    """
+    if detail.overall_score is None:
+        return False
+    if detail.overall_score:
+        return True
+    categories = (detail.summary or {}).get("categories_evaluated")
+    return isinstance(categories, int) and categories > 0
+
+
+def _wait_for_result(
+    client: TrustModelClient, run_id: int, timeout: int, poll_interval: int
+) -> Any:
+    """Poll the run until it completes, can no longer score, or times out.
+
+    Returns the last detail seen; the caller decides from its status.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        detail = client.agentic.get(run_id)
+        if detail.status == _COMPLETED or detail.status in _NO_SCORE_STATUSES:
+            return detail
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return detail
+        print(
+            f"Evaluation {run_id}: {detail.status} ({detail.completion_percentage}%)",
+            file=sys.stderr,
+        )
+        time.sleep(min(poll_interval, remaining))
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    _validate_eval_args(args)
+    result: Dict[str, Any] = {
+        "evaluation_run_id": None,
+        "status": None,
+        "overall_score": None,
+        "threshold": args.fail_below,
+        "grade": None,
+        "passed": False,
+        "reason": None,
+    }
+    # Exit 1 means "below threshold" here, so a client error must not reach
+    # main()'s generic TrustModelError → 1 mapping.
+    try:
+        client = _make_eval_client(args)
+    except TrustModelError as exc:
+        result["reason"] = f"error: {exc}"
+        _emit(result, args.output)
+        return EXIT_NO_SCORE
+    try:
+        try:
+            created = client.agentic.evaluate(
+                file_path=args.trace_file,
+                goal=args.goal,
+                name=args.name,
+                agent_framework=args.agent_framework,
+                agent_model=args.agent_model,
+                frameworks=args.frameworks,
+                # The server binds a run to an agent through governed_agent
+                # (slug or UUID, checked against the key's organization, refused
+                # with a 400 before any charge when unknown); it does not read
+                # agent_id on this endpoint.
+                governed_agent=args.agent_id,
+            )
+            result["evaluation_run_id"] = created.evaluation_run_id
+            result["status"] = created.status
+            print(f"Evaluation {created.evaluation_run_id} started.", file=sys.stderr)
+            detail = _wait_for_result(
+                client, created.evaluation_run_id, args.timeout, args.poll_interval
+            )
+        except TrustModelError as exc:
+            result["reason"] = _error_reason(exc)
+            _emit(result, args.output)
+            return EXIT_NO_SCORE
+        except requests.exceptions.RequestException as exc:
+            # The trace upload raises raw requests errors whose text carries
+            # the signed upload URL (a write credential): report only the kind
+            # and the HTTP status, never the message.
+            resp = getattr(exc, "response", None)
+            code = f" (HTTP {resp.status_code})" if resp is not None else ""
+            result["reason"] = f"error: trace upload failed: {type(exc).__name__}{code}"
+            _emit(result, args.output)
+            return EXIT_NO_SCORE
+
+        result["status"] = detail.status
+
+        if detail.status != _COMPLETED:
+            if detail.status in _NO_SCORE_STATUSES:
+                result["reason"] = f"evaluation ended with status '{detail.status}'"
+            else:
+                result["reason"] = f"timed out after {args.timeout}s"
+            _emit(result, args.output)
+            return EXIT_NO_SCORE
+
+        # A completed run that measured nothing must fail closed, never read as
+        # a pass (--fail-below 0) or as a real failing score. The server stores
+        # overall_score with a 0.0 default, so "unscored" arrives as 0.0 with no
+        # scored categories, not as None.
+        if not _has_measured_score(detail):
+            result["reason"] = "evaluation completed without a measured score"
+            _emit(result, args.output)
+            return EXIT_NO_SCORE
+
+        # Only a measured score (and its grade) is reported: the server sends
+        # 0.0 and an "F" for runs that scored nothing.
+        result["overall_score"] = detail.overall_score
+        result["grade"] = detail.grade
+
+        result["passed"] = detail.overall_score >= args.fail_below
+        result["reason"] = (
+            "score at or above threshold" if result["passed"] else "score below threshold"
+        )
+        _emit(result, args.output)
+        return EXIT_PASSED if result["passed"] else EXIT_BELOW_THRESHOLD
+    finally:
+        client.close()
+
+
+def _make_eval_client(args: argparse.Namespace) -> TrustModelClient:
+    api_key = args.api_key or os.environ.get(API_KEY_ENV_VAR)
+    if not api_key:
+        raise _UsageError(f"no API key. Pass --api-key or set ${API_KEY_ENV_VAR}.")
+    if args.base_url:
+        return TrustModelClient(api_key=api_key, base_url=args.base_url)
+    return TrustModelClient(api_key=api_key, environment=args.environment)
+
+
+def _run_eval(args: argparse.Namespace) -> int:
+    """Run the gate; a usage error is exit 2 (shared by ``cli`` and ``main``)."""
+    try:
+        return _cmd_eval(args)
+    except _UsageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+@cli.command(
+    "eval",
+    help=(
+        "Evaluate an agent trace and fail below a score (CI/CD gate, TRUS-2870). "
+        "Uploads the trace, waits for the score and exits non-zero when it is "
+        "below --fail-below. Works in any CI system: Azure DevOps, GitLab, "
+        "Jenkins, GitHub Actions."
+    ),
+)
+@click.option(
+    "--trace-file",
+    required=True,
+    help="Agent trace file (.json or .jsonl) produced by your test run.",
+)
+@click.option("--goal", required=True, help="What the agent was asked to do.")
+@click.option("--name", required=True, help="A name for this evaluation (e.g. build id).")
+@click.option("--agent-framework", required=True, help='Agent framework, e.g. "langchain".')
+@click.option(
+    "--agent-id",
+    default=None,
+    help=(
+        "The agent's slug, as shown in the TrustModel console under Agents "
+        "(or its id). The agent must be registered; the run then appears on "
+        "its history."
+    ),
+)
+@click.option("--agent-model", default=None, help='Model behind the agent, e.g. "gpt-4o".')
+@click.option(
+    "--framework",
+    "frameworks",
+    multiple=True,
+    help="Compliance framework slug to evaluate against; repeat for several.",
+)
+@click.option(
+    "--fail-below",
+    type=float,
+    default=DEFAULT_FAIL_BELOW,
+    show_default=True,
+    help="Fail when the score is below this, 0-100.",
+)
+@click.option(
+    "--timeout",
+    type=int,
+    default=DEFAULT_TIMEOUT_SECONDS,
+    show_default=True,
+    help="Seconds to wait for the score.",
+)
+@click.option(
+    "--poll-interval",
+    type=int,
+    default=DEFAULT_POLL_INTERVAL_SECONDS,
+    show_default=True,
+    help="Seconds between status checks.",
+)
+@click.option("--output", default=None, help="Also write the JSON result to this file.")
+@click.option(
+    "--api-key", default=None, help=f"TrustModel API key. Defaults to ${API_KEY_ENV_VAR}."
+)
+@click.option(
+    "--environment",
+    default=None,
+    type=click.Choice(list(ENVIRONMENT_URLS)),
+    help="API environment (default: the root --environment, else production).",
+)
+@click.option("--base-url", default=None, help="Explicit API root; overrides --environment.")
+@click.pass_context
+def cmd_eval(ctx: click.Context, **options: Any) -> None:
+    # The gate's own --environment/--base-url win; otherwise the root options
+    # (``trustmodel --environment qa eval ...``) apply, like the other commands.
+    root = ctx.find_root().obj or {}
+    options["frameworks"] = list(options["frameworks"]) or None
+    options["environment"] = options["environment"] or root.get("environment", "production")
+    options["base_url"] = options["base_url"] or root.get("base_url")
+    ctx.exit(_run_eval(argparse.Namespace(**options)))
+
+
 # ---------------------------------------------------------------------------
 # Backward-compat argparse shim
 # ---------------------------------------------------------------------------
@@ -808,8 +1161,8 @@ class _UsageError(Exception):
 def main(argv: Optional[List[str]] = None) -> int:
     """Argparse-compatible entry point preserved for the existing test suite.
 
-    Dispatches ``certify`` sub-command calls through the Click command so
-    behaviour is identical. All other sub-commands are available only via
+    Dispatches ``certify`` and ``eval`` (TRUS-2870) sub-command calls with the
+    same behaviour as the Click commands. All other sub-commands are available only via
     the ``cli`` Click group (the actual binary entry point).
 
     Exit codes: 0 = ok · 1 = API error / not verified · 2 = usage/missing key.
@@ -834,6 +1187,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     certify_p.add_argument("--base-url", dest="base_url")
 
+    _add_eval_parser(sub)
+
     args = parser.parse_args(argv)
 
     if not args.command:
@@ -842,6 +1197,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.command == "certify":
         return _run_certify_argparse(args)
+
+    if args.command == "eval":
+        return _run_eval(args)
 
     # Unknown subcommand (shouldn't happen with minimal parser)
     parser.print_help()
