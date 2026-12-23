@@ -202,7 +202,7 @@ class TestDoInitEndpoints:
 
     def test_endpoint_qa(self):
         kw = self._get_exporter_kwargs(environment="qa")
-        assert kw["endpoint"] == "https://api-trustmodel.pdxqa.com/sdk/v1/otel/v1/traces"
+        assert kw["endpoint"] == "https://api-trustmodel-az.pdxqa.com/sdk/v1/otel/v1/traces"
 
     def test_base_url_overrides_environment(self):
         kw = self._get_exporter_kwargs(base_url="https://custom.example.com")

@@ -18,19 +18,10 @@ from typing import Any, Dict, Optional
 
 import requests
 
+from .client import ENVIRONMENT_URLS
 from .exceptions import APIError, RateLimitError, TrustModelError, ValidationError
 
 QUICK_SCAN_PATH = "/v1/public/quick-scan/"
-
-# The same roots as ``trustmodel scan`` (``cli.ENVIRONMENT_URLS``), so the
-# function and the command hit the same server. QA is the Azure gateway, which
-# serves this endpoint; ``client.ENVIRONMENT_URLS`` still names the older QA
-# host. A test keeps this in step with the CLI.
-ENVIRONMENT_URLS = {
-    "local": "http://localhost:8000",
-    "qa": "https://api-trustmodel-az.pdxqa.com",
-    "production": "https://api.trustmodel.ai",
-}
 
 
 def quick_scan(

@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   wall. Dimension names are capitalised.
 - **`scan` error messages show the server's reason**, such as the supported
   model families or the daily limit, instead of a bare HTTP error.
+- **`environment="qa"` reaches the QA API again (TRUS-2824).**
+  `TrustModelClient` and `auto_init()` pointed QA at
+  `api-trustmodel.pdxqa.com`, which now serves the console's web page, not the
+  API. QA is now `api-trustmodel-az.pdxqa.com`, the host the CLI already used.
 
 ## [3.11.0] - 2026-12-22
 

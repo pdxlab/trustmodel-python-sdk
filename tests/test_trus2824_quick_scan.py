@@ -7,6 +7,7 @@ walls, and print the share link whole.
 
 from __future__ import annotations
 
+import importlib
 from typing import Any, Dict, Optional
 from unittest.mock import MagicMock, patch
 
@@ -87,9 +88,29 @@ def test_quick_scan_sends_the_prompt_only_when_given():
         assert post.call_args[1]["json"] == {"model": "gpt-4o"}
 
 
-def test_quick_scan_and_the_cli_use_the_same_servers():
-    """quick_scan() and `trustmodel scan` -> identical environment roots."""
-    assert qs_mod.ENVIRONMENT_URLS == cli_mod.ENVIRONMENT_URLS
+def test_every_entry_point_uses_the_same_servers():
+    """Client, quick_scan(), the CLI and auto_init -> identical environment roots,
+    with QA on the Azure gateway (the old QA host serves the console, not the API)."""
+    from trustmodel.client import ENVIRONMENT_URLS as client_urls
+
+    assert qs_mod.ENVIRONMENT_URLS == client_urls == cli_mod.ENVIRONMENT_URLS
+    assert client_urls["qa"] == "https://api-trustmodel-az.pdxqa.com"
+    try:  # the telemetry extra is optional
+        auto_init_mod = importlib.import_module("trustmodel.telemetry.auto_init")
+    except ImportError:
+        return
+    assert auto_init_mod.ENVIRONMENT_URLS == client_urls
+
+
+def test_client_environment_qa_uses_the_azure_gateway():
+    """TrustModelClient(environment='qa') -> requests go to the Azure QA host."""
+    from trustmodel import TrustModelClient
+
+    client = TrustModelClient(api_key="tm-test-not-a-real-key", environment="qa")
+    try:
+        assert client._base_url == "https://api-trustmodel-az.pdxqa.com"
+    finally:
+        client.close()
 
 
 def test_quick_scan_environment_and_base_url():
