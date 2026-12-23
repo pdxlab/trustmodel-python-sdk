@@ -5,6 +5,28 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [Unreleased]
+
+### Added
+
+- **`quick_scan()` (TRUS-2824).** `from trustmodel import quick_scan`, then
+  `quick_scan(model="gpt-4o")` returns the same no-account preview score as
+  `trustmodel scan`. It raises `ValidationError` for a model with no preview,
+  `RateLimitError` when the daily limit is used up, and `APIError` or
+  `TrustModelError` for other failures.
+
+### Fixed
+
+- **`trustmodel scan` no longer prints a tier the server did not send
+  (TRUS-2824).** It showed a tier worked out from the score, such as
+  "Conditionally Trusted", for what the server labels a `preview`. It now shows
+  the server's tier and grade.
+- **The scan box lines up.** The share link and the full-eval link are printed
+  below the box, so a long URL is not cut and no line runs past the right
+  wall. Dimension names are capitalised.
+- **`scan` error messages show the server's reason**, such as the supported
+  model families or the daily limit, instead of a bare HTTP error.
+
 ## [3.11.0] - 2026-12-22
 
 A **minor** release: new CLI commands and new optional arguments and fields.

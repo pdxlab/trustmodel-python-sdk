@@ -106,6 +106,26 @@ pip install "trustmodel[telemetry]"
 
 The `telemetry` extra installs OpenTelemetry plus all OpenInference instrumentors (OpenAI, Anthropic, LangChain, LlamaIndex, Bedrock, Mistral, Groq, CrewAI, VertexAI, DSPy). See [Zero-Config Auto-Capture](#zero-config-auto-capture-auto_init) below.
 
+## Quick Scan (no account)
+
+A preview TrustScore for a model, with no API key and no sign-up:
+
+```bash
+trustmodel scan --model gpt-4o
+```
+
+```python
+from trustmodel import quick_scan
+
+result = quick_scan(model="gpt-4o")
+print(result["trust_score"], result["grade"], result["share_url"])
+```
+
+This is a model-family estimate (`tier` is `"preview"`), not an evaluation.
+The share link works for 7 days. The server allows a limited number of scans
+per IP per day; past that, `quick_scan()` raises `RateLimitError`. A model with
+no preview raises `ValidationError`.
+
 ## Prerequisites
 
 Before using the SDK, you **must** complete the following setup in the [TrustModel Dashboard](https://app.trustmodel.ai/app/keys):
