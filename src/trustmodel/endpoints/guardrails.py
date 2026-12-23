@@ -550,6 +550,21 @@ def _latency_ms(value: Any) -> float:
     return latency if math.isfinite(latency) else 0.0
 
 
+_EDGE_ARGS_PREFIX = "args."
+
+
+def _edge_redaction_path(path: Any) -> str:
+    """``args.ssn`` → ``ssn``.
+
+    TRUS-2920 — Edge names a redacted field from the root of its request;
+    ``Decision.applied_args`` walks paths relative to the tool arguments. With
+    the prefix left on, every path missed and nothing was redacted. Aurora
+    strips it server-side, so only Edge replies need this.
+    """
+    text = str(path)
+    return text[len(_EDGE_ARGS_PREFIX) :] if text.startswith(_EDGE_ARGS_PREFIX) else text
+
+
 def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
     redactions = raw.get("redactions") or []
     if not isinstance(redactions, list):
@@ -573,7 +588,7 @@ def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
         policy_action=policy_action,
         rule_id=str(raw.get("rule_id", "") or ""),
         reason=str(raw.get("reason", "") or ""),
-        redactions=[str(p) for p in redactions],
+        redactions=[_edge_redaction_path(p) for p in redactions],
         matched_framework_tags=[str(t) for t in framework_tags],
         latency_ms=_latency_ms(raw.get("latency_ms")),
         policy_id=raw.get("policy_id") or None,

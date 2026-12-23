@@ -5,6 +5,18 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [Unreleased]
+
+### Security
+
+- **`applied_args()` now redacts after an Edge `redact` decision
+  (TRUS-2920).** Edge names redacted fields as `args.<field>`, but
+  `applied_args()` expects paths relative to the arguments, so it returned
+  them unredacted. `Decision.redactions` from Edge no longer carries the
+  `args.` prefix and now matches Aurora's. Decisions made by Aurora were not
+  affected. If you run Edge with `redact` rules, upgrade; if your code strips
+  `args.` itself, that step becomes a no-op.
+
 ## [3.11.0] - 2026-12-22
 
 A **minor** release: new CLI commands and new optional arguments and fields.
