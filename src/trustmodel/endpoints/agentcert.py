@@ -27,9 +27,11 @@ from ..exceptions import (
     EvaluationNotFoundError,
 )
 from ..models.agentcert import AgentCertificate, AgentCertVerification
+from ..models.reputation import AgentReputation
 
 if TYPE_CHECKING:
     from ..client import TrustModelClient
+    from ..gate import GateDecision, GatePolicy
 
 # SDK / CLI clients issue via the API-key-authed wrapper under
 # /sdk/v1/agentcert/ (same service layer as the session-authed
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
 # endpoint is public under /v1/.
 _ISSUE_PATH = "/sdk/v1/agentcert/issue/"
 _VERIFY_PATH = "/v1/verify/{agent}/"
+_REPUTATION_PATH = "/v1/reputation/{agent}/"
 
 # verify returns 404 (with a JSON body) when no cert exists for the agent —
 # a legitimate "not found" answer, surfaced as a result, not an exception.
@@ -256,3 +259,43 @@ class AgentCertEndpoint:
         )
         verification = self.verify(cert.subject_agent_id or cert.ans_name or ans_name)
         return cert, verification
+
+    def reputation(self, agent: str) -> AgentReputation:
+        """Look up an agent's reputation (public ``GET /v1/reputation/<agent>/``).
+
+        Returns the TrustScore, cert status, and a recommended action
+        (allow / challenge / block). Returns ``found=False`` for an unknown
+        agent (the endpoint answers 200 with a "challenge" action) rather than
+        raising.
+
+        Args:
+            agent: Agent identifier — its ANS name.
+
+        Returns:
+            An :class:`~trustmodel.models.reputation.AgentReputation`.
+        """
+        if not agent:
+            raise ValueError("agentcert.reputation(): an agent identifier is required")
+        response = self._client.get(_REPUTATION_PATH.format(agent=agent))
+        return AgentReputation(**response)
+
+    def gate(self, agent: str, *, policy: "GatePolicy" = None) -> "GateDecision":
+        """Decide allow / challenge / block for a calling agent (TRUS-1582).
+
+        The demand-side primitive an MCP server (or any relying party) calls
+        before granting access: fetch the agent's reputation and apply
+        ``policy`` (default: allow at TrustScore >= 70, block below 40, block a
+        revoked cert). Reuse the same :class:`~trustmodel.gate.GatePolicy`
+        across MCP and the web rail so trust decisions are consistent.
+
+        Args:
+            agent: Agent identifier — its ANS name.
+            policy: A :class:`~trustmodel.gate.GatePolicy`; defaults applied when
+                omitted.
+
+        Returns:
+            A :class:`~trustmodel.gate.GateDecision` (action + allowed + reason).
+        """
+        from ..gate import evaluate
+
+        return evaluate(self.reputation(agent), policy)
