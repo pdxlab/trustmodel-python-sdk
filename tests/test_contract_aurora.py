@@ -58,12 +58,12 @@ def _fields_read(policy_action):
 
 def test_guardrails_sends_exactly_what_the_contract_lists():
     sends = GUARDRAILS["sends"]
-    common = {"tool": "email.send", "args": {"to": "x"}, "agent_id": "a", "policy_name": "p"}
+    common = {"tool": "email.send", "args": {"to": "x"}, "agent_id": "a"}
 
-    assert set(_build_aurora_body(subject=None, **common)) == set(sends["always"])
-    assert set(_build_aurora_body(subject="s", **common)) == set(sends["always"]) | set(
-        sends["sometimes"]
-    )
+    assert set(_build_aurora_body(subject=None, policy_name=None, **common)) == set(sends["always"])
+    assert set(_build_aurora_body(subject="s", policy_name="p", **common)) == set(
+        sends["always"]
+    ) | set(sends["sometimes"])
 
 
 def test_guardrails_reads_exactly_what_the_contract_lists():

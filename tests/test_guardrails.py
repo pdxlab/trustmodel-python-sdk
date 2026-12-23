@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import errno
 import json
+import warnings
 from unittest.mock import Mock, patch
 
 import pytest
@@ -674,71 +675,46 @@ class TestBoundPolicy:
             assert slug.strip() not in str(exc.value)
 
 
-# ── TRUS-1556 P2: policy_name deprecation on decide() (3.2.2 → 3.3) ────
+# ── TRUS-2298: an omitted policy_name is not sent ──────────────────────
+
+_TRANSPORTS = [
+    pytest.param({}, _aurora_response, id="aurora"),
+    pytest.param({"edge_url": "http://edge.local:8080"}, _edge_response, id="edge"),
+]
 
 
-class TestPolicyNameDeprecation:
-    """Covers the 3.3 breaking-change runway: omitting ``policy_name``
-    is a DeprecationWarning in 3.2.2; will be ValidationError in 3.3.
-    """
+@pytest.mark.parametrize("client_kwargs, reply", _TRANSPORTS)
+class TestPolicyNameOmitted:
+    """The server picks the tenant's primary policy when no name is sent
+    (TRUS-1900), so the SDK must not fill one in for the caller."""
 
-    @patch("trustmodel.endpoints._runtime_transport.requests.Session.post")
-    def test_omitting_policy_name_emits_deprecation_warning(self, mock_post):
-        mock_post.return_value = _http_response(200, _aurora_response())
-        client = trustmodel.TrustModelClient(api_key="tm-test-key")
-        with pytest.warns(DeprecationWarning, match="policy_name"):
-            client.guardrails.decide(
-                tool="email.send",
-                agent_id="a1",
-                # policy_name intentionally omitted
-            )
+    def _sent(self, client_kwargs, reply, **decide_kwargs):
+        client = trustmodel.TrustModelClient(api_key="tm-test-key", **client_kwargs)
+        with patch.object(
+            client._session, "post", return_value=_http_response(200, reply())
+        ) as post, warnings.catch_warnings():
+            warnings.simplefilter("error")  # omission is no longer deprecated
+            client.guardrails.decide(tool="email.send", agent_id="a1", **decide_kwargs)
+        post.assert_called_once()
+        return post.call_args[1]["json"]
 
-    @patch("trustmodel.endpoints._runtime_transport.requests.Session.post")
-    def test_explicit_policy_name_no_warning(self, mock_post):
-        """Passing policy_name explicitly — even 'default' — must NOT warn."""
-        mock_post.return_value = _http_response(200, _aurora_response())
-        client = trustmodel.TrustModelClient(api_key="tm-test-key")
-        import warnings as _w
+    def test_omitted_name_is_not_in_the_body(self, client_kwargs, reply):
+        assert "policy_name" not in self._sent(client_kwargs, reply)
 
-        with _w.catch_warnings():
-            _w.simplefilter("error")  # any warning becomes an exception
-            client.guardrails.decide(
-                tool="email.send",
-                agent_id="a1",
-                policy_name="default",
-            )
+    def test_none_means_omitted(self, client_kwargs, reply):
+        assert "policy_name" not in self._sent(client_kwargs, reply, policy_name=None)
 
-    def test_non_string_policy_name_raises(self):
-        client = trustmodel.TrustModelClient(api_key="tm-test-key")
-        with pytest.raises(ValidationError, match="string"):
-            client.guardrails.decide(
-                tool="email.send",
-                agent_id="a1",
-                policy_name=123,  # type: ignore[arg-type]
-            )
+    @pytest.mark.parametrize("name", ["default", "synthetic-policy"])
+    def test_a_given_name_is_sent_as_given(self, client_kwargs, reply, name):
+        assert self._sent(client_kwargs, reply, policy_name=name)["policy_name"] == name
 
-    def test_empty_string_policy_name_raises(self):
-        client = trustmodel.TrustModelClient(api_key="tm-test-key")
-        with pytest.raises(ValidationError, match="empty"):
-            client.guardrails.decide(
-                tool="email.send",
-                agent_id="a1",
-                policy_name="   ",
-            )
-
-    @patch("trustmodel.endpoints._runtime_transport.requests.Session.post")
-    def test_deprecated_default_still_uses_default_policy(self, mock_post):
-        """Runway period: legacy behaviour still works, just noisily."""
-        mock_post.return_value = _http_response(200, _aurora_response())
-        client = trustmodel.TrustModelClient(api_key="tm-test-key")
-        import warnings as _w
-
-        with _w.catch_warnings():
-            _w.simplefilter("ignore", DeprecationWarning)
-            client.guardrails.decide(tool="email.send", agent_id="a1")
-        # The Aurora POST was called; body carried policy_name="default".
-        _, kwargs = mock_post.call_args
-        assert kwargs["json"]["policy_name"] == "default"
+    @pytest.mark.parametrize("bad, match", [("", "empty"), ("   ", "empty"), (123, "string")])
+    def test_an_invalid_name_raises_before_any_request(self, client_kwargs, reply, bad, match):
+        client = trustmodel.TrustModelClient(api_key="tm-test-key", **client_kwargs)
+        with patch.object(client._session, "post") as post:
+            with pytest.raises(ValidationError, match=match):
+                client.guardrails.decide(tool="email.send", agent_id="a1", policy_name=bad)
+        post.assert_not_called()
 
 
 # ── TRUS-1556 P4c: HTML response detection ─────────────────────────────

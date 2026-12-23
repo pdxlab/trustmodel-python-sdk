@@ -5,6 +5,34 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [Unreleased]
+
+### Added
+
+- **`Decision.enforcement_mode` and `Decision.would_be_decision`
+  (TRUS-2298).** When Aurora evaluates a policy in monitor mode it allows the
+  call and reports the policy's real verdict. The SDK dropped that, so a
+  monitor-mode allow looked like an enforced one. `enforcement_mode` is now
+  `"monitor"` and `would_be_decision` is the verdict the policy would have
+  enforced, as in the Node SDK. Both are `None` when the reply doesn't carry
+  them. `verdict` is unchanged: keep enforcing on it.
+
+### Changed
+
+- **If you don't pass `policy_name` to `client.guardrails.decide()`, your
+  primary policy is used (TRUS-2298).** The SDK now leaves the field out, as
+  the Node SDK does, and the server picks the policy. It used to send
+  `"default"`, which could evaluate a different policy than the primary one
+  you set, or deny because no policy has that name.
+  - Your decisions change only if your organization's decisions come from its
+    primary policy and that policy isn't named `default`. To keep the old
+    behaviour, pass `policy_name="default"`: a name you pass is always sent
+    as given.
+  - Omitting `policy_name` is no longer deprecated. The `DeprecationWarning`
+    is gone, and the hard error announced for 3.3 will not happen.
+  - `policy_name=None` now means the same as omitting it. An empty string is
+    still a `ValidationError`.
+
 ## [3.11.1] - 2026-12-23
 
 A **security** patch release. It contains only the fix below; upgrade if you

@@ -5,8 +5,8 @@
     {
       "operation": "POST /api/v1/guardrails/check",
       "sends": {
-        "always": ["agent_id", "action_type", "action_payload", "policy_name"],
-        "sometimes": ["subject_id"]
+        "always": ["agent_id", "action_type", "action_payload"],
+        "sometimes": ["subject_id", "policy_name"]
       },
       "reads": {
         "200": [
@@ -18,7 +18,9 @@
           "latency_ms",
           "evidence.rule_id",
           "evidence.redactions",
-          "evidence.rails_action"
+          "evidence.rails_action",
+          "evidence.enforcement_mode",
+          "evidence.would_be_decision"
         ]
       }
     }

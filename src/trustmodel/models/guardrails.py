@@ -50,6 +50,13 @@ class Decision:
             ``"audit"`` (it was recorded as a governance event). Enforce on
             ``verdict``; read this to know the call was audited. Defaults
             to ``verdict`` when not supplied.
+        enforcement_mode: ``"monitor"`` when Aurora evaluated the policy
+            without enforcing it (TRUS-1903): ``verdict`` is then the
+            applied ``"allow"``. ``None`` when the reply doesn't say, which
+            includes every Edge reply, so ``None`` does not mean "enforced".
+            For reporting only; enforce on ``verdict``.
+        would_be_decision: Monitor mode only: the verdict the policy would
+            have enforced. ``None`` otherwise. For reporting only.
     """
 
     verdict: str
@@ -64,6 +71,8 @@ class Decision:
     stale: bool = False
     source: str = "edge"
     policy_action: str = ""
+    enforcement_mode: str | None = None
+    would_be_decision: str | None = None
 
     def __post_init__(self) -> None:
         if not self.policy_action:
