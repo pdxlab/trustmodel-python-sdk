@@ -5,7 +5,10 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
-## [Unreleased]
+## [3.11.1] - 2026-12-23
+
+A **security** patch release. It contains only the fix below; upgrade if you
+run Edge with `redact` rules.
 
 ### Security
 
@@ -14,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   `applied_args()` expects paths relative to the arguments, so it returned
   them unredacted. `Decision.redactions` from Edge no longer carries the
   `args.` prefix and now matches Aurora's. Decisions made by Aurora were not
-  affected. If you run Edge with `redact` rules, upgrade; if your code strips
-  `args.` itself, that step becomes a no-op.
+  affected. Versions 3.1.0 to 3.11.0 are affected. If your code strips `args.`
+  itself, that step becomes a no-op.
 
 ## [3.11.0] - 2026-12-22
 
