@@ -228,6 +228,38 @@ class AgentCertEndpoint:
 
         return AgentCertVerification(**response)
 
+    def verify_offline(
+        self,
+        leaf_pem: str,
+        *,
+        chain_pem: Optional[str] = None,
+        root_pem: Optional[str] = None,
+    ) -> AgentCertVerification:
+        """Verify an AgentCert X.509 leaf **client-side** — no server call.
+
+        Chains the leaf to the bundled TrustModel Agent Trust Root, checks the
+        validity window, and reads the TrustScore / validation level /
+        transparency-log URL / dimension scores from the cert's custom-OID
+        extensions. Because AgentCert is a private PKI, the root is distributed
+        with the SDK (see :mod:`trustmodel.agentcert_pki`).
+
+        Needs the ``verify`` extra: ``pip install "trustmodel[verify]"``.
+
+        Args:
+            leaf_pem: PEM of the agent leaf certificate.
+            chain_pem: PEM issuer chain (as returned by issuance), if not already
+                in the bundled trust anchor.
+            root_pem: Override the trust anchor (else env / packaged root).
+
+        Returns:
+            An :class:`AgentCertVerification` with ``offline=True``.
+        """
+        if not leaf_pem:
+            raise ValueError("agentcert.verify_offline(): `leaf_pem` is required")
+        from ..agentcert_pki import verify_certificate
+
+        return verify_certificate(leaf_pem, chain_pem=chain_pem, root_pem=root_pem)
+
     def certify(
         self,
         *,
