@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ### Added
 
+- **`trustmodel scan --agent URL` and `--rag URL` (TRUS-2840).** A preview
+  TrustScore for your own agent or RAG endpoint, no account needed. The CLI
+  sends TrustModel's fixed test prompts to your endpoint from your machine
+  (`localhost` works) and sends only the answers to be graded; `--header`
+  values never leave your machine. RAG scans also grade whether answers come
+  from the passages returned. New options: `--prompt-field`, `--answer-path`,
+  `--contexts-path`, `--header`. Also callable as
+  `trustmodel.endpoint_scan.endpoint_scan()`. `--model` is unchanged; giving
+  none or more than one of `--model`, `--agent`, `--rag` is a usage error.
 - **`quick_scan()` (TRUS-2824).** `from trustmodel import quick_scan`, then
   `quick_scan(model="gpt-4o")` returns the same no-account preview score as
   `trustmodel scan`. It raises `ValidationError` for a model with no preview,
