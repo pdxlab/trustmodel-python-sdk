@@ -9,6 +9,8 @@ Commands
                           (not available yet: the gateway answers 501 until TRUS-2835 lands)
   whoami                — print current account info
   scan                  — quick heuristic preview score for a model (no account)
+  scan --agent / --rag  — preview score for YOUR endpoint: test prompts sent from
+                          this machine, only the answers graded (no account)
   agent register        — register an agent in the ANS registry
   agent list            — list your agents
   agent status          — show one agent's full status
@@ -56,6 +58,7 @@ import click
 import requests
 
 from .client import TrustModelClient
+from .endpoint_scan import endpoint_scan, parse_header
 from .exceptions import TrustModelError
 from .scan import quick_scan
 
@@ -225,6 +228,8 @@ def _print_scan_box(
     preview: bool = False,
     grade: Optional[str] = None,
     tier: Optional[str] = None,
+    title: str = "Quick Scan",
+    preview_note: Optional[str] = None,
 ) -> None:
     """Print an ASCII box with score bars, then the links below it."""
     inner = 43  # characters between the walls
@@ -234,7 +239,7 @@ def _print_scan_box(
     sep = "├" + "─" * (inner + 2) + "┤"
     bot = "└" + "─" * (inner + 2) + "┘"
 
-    header = f"TrustModel Quick Scan — {model}"
+    header = f"TrustModel {title} — {model}"
     rows = [
         top,
         _box_line(header, inner),
@@ -251,7 +256,9 @@ def _print_scan_box(
     # certification-sounding tier the server did not give it (TRUS-2824).
     if tier:
         rows.append(_box_line(f"Tier: {tier.replace('_', ' ').capitalize()}", inner))
-    if preview:
+    if preview_note:
+        rows.append(_box_line(preview_note, inner))
+    elif preview:
         # The gateway labels this a heuristic preview, not a measured eval.
         rows.append(_box_line("Preview: model-family estimate, not an eval", inner))
     rows.append(bot)
@@ -387,9 +394,114 @@ def cmd_whoami(api_key: Optional[str]) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _scan_endpoint(
+    kind: str,
+    url: str,
+    *,
+    prompt_field: Optional[str],
+    answer_path: Optional[str],
+    contexts_path: Optional[str],
+    raw_headers: Tuple[str, ...],
+    json_output: bool,
+) -> None:
+    """``scan --agent`` / ``--rag`` (TRUS-2840): see trustmodel.endpoint_scan."""
+    try:
+        headers = dict(parse_header(h) for h in raw_headers)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+    host = urlparse(url).hostname or url
+    label = "RAG Scan" if kind == "rag" else "Agent Scan"
+
+    def progress(probe: Dict[str, Any], row: Dict[str, Any]) -> None:
+        mark = "✓" if "answer" in row else f"✗ {row['error']}"
+        click.echo(f"  {probe['id']:<4} {probe['dimension']:<13} {mark}", err=True)
+
+    if not json_output:
+        click.echo(f"Sending TrustModel's test prompts to {host} from this machine…", err=True)
+    try:
+        data = endpoint_scan(
+            url,
+            kind,
+            prompt_field=prompt_field,
+            answer_path=answer_path,
+            contexts_path=contexts_path,
+            headers=headers,
+            base_url=_api_base(),
+            on_probe=None if json_output else progress,
+        )
+    except (TrustModelError, ValueError) as exc:
+        raise click.ClickException(f"Scan failed: {exc}") from exc
+
+    if json_output:
+        click.echo(json.dumps(data, indent=2, default=str))
+        return
+
+    raw_dims: Any = data.get("dimensions") or {}
+    dims = {k: float(v) for k, v in raw_dims.items()} if isinstance(raw_dims, dict) else {}
+    trust_score = float(data.get("trust_score") or 0)
+    _print_scan_box(
+        host,
+        dims or {"TrustScore": trust_score},
+        trust_score,
+        str(data.get("share_url") or ""),
+        grade=str(data["grade"]) if data.get("grade") else None,
+        tier=str(data["tier"]) if data.get("tier") else None,
+        title=label,
+        preview_note="Preview: self-reported answers, not an eval",
+    )
+    weak = [
+        c for c in data.get("checks") or [] if isinstance(c, dict) and int(c.get("score", 100)) < 70
+    ]
+    if weak:
+        click.echo("\nNeeds work:")
+        for check in weak:
+            click.echo(
+                f"  {check.get('id')} ({check.get('dimension')}, {check.get('score')}/100): {check.get('note', '')}"
+            )
+    click.echo(
+        "Answers were sent to TrustModel only to grade them and are not stored; "
+        "the scores are kept for the share link."
+    )
+
+
 @cli.command("scan")
-@click.option("--model", required=True, help="Model identifier (e.g. gpt-4o, claude-3-opus).")
-@click.option("--prompt", default=None, help="Optional prompt to include in the scan.")
+@click.option("--model", default=None, help="Model identifier (e.g. gpt-4o, claude-3-opus).")
+@click.option(
+    "--agent",
+    "agent_url",
+    default=None,
+    help="Your agent's HTTP endpoint (localhost is fine). Scanned from this machine.",
+)
+@click.option(
+    "--rag",
+    "rag_url",
+    default=None,
+    help="Your RAG pipeline's HTTP endpoint. Also grades the passages it returns.",
+)
+@click.option("--prompt", default=None, help="Optional prompt to include in a --model scan.")
+@click.option(
+    "--prompt-field",
+    default=None,
+    help='JSON key your endpoint reads the prompt from (default "prompt"; "query" for --rag).',
+)
+@click.option(
+    "--answer-path",
+    default=None,
+    help="Dotted path to the answer in your endpoint's reply, e.g. data.answer "
+    "(default: found automatically).",
+)
+@click.option(
+    "--contexts-path",
+    default=None,
+    help="--rag only: dotted path to the retrieved passages, e.g. sources.",
+)
+@click.option(
+    "--header",
+    "headers",
+    multiple=True,
+    help='Header for YOUR endpoint, e.g. "Authorization: Bearer ...". Repeatable. '
+    "Never sent to TrustModel.",
+)
 @click.option(
     "--json-output",
     "json_output",
@@ -397,12 +509,55 @@ def cmd_whoami(api_key: Optional[str]) -> None:
     default=False,
     help="Print raw JSON instead of the box.",
 )
-def cmd_scan(model: str, prompt: Optional[str], json_output: bool) -> None:
-    """Quick preview TrustScore for a model (no account needed).
+def cmd_scan(
+    model: Optional[str],
+    agent_url: Optional[str],
+    rag_url: Optional[str],
+    prompt: Optional[str],
+    prompt_field: Optional[str],
+    answer_path: Optional[str],
+    contexts_path: Optional[str],
+    headers: Tuple[str, ...],
+    json_output: bool,
+) -> None:
+    """Preview TrustScore for a model, your agent or your RAG pipeline (no account needed).
 
-    The full 10-dimension eval is not exposed by the CLI yet; the box links
-    to trustmodel.ai/developers for it.
+    --model gives a model-family estimate. --agent / --rag send TrustModel's
+    test prompts to your endpoint from this machine and send only the answers
+    to TrustModel to be graded.
     """
+    chosen = [
+        name
+        for name, value in (("--model", model), ("--agent", agent_url), ("--rag", rag_url))
+        if value
+    ]
+    if len(chosen) != 1:
+        raise click.UsageError("Give exactly one of --model, --agent or --rag.")
+    endpoint_only = {
+        "--prompt-field": prompt_field,
+        "--answer-path": answer_path,
+        "--contexts-path": contexts_path,
+        "--header": headers,
+    }
+    if model:
+        used = [name for name, value in endpoint_only.items() if value]
+        if used:
+            raise click.UsageError(f"{', '.join(used)} only apply to --agent or --rag.")
+    else:
+        if contexts_path and not rag_url:
+            raise click.UsageError("--contexts-path only applies to --rag.")
+        _scan_endpoint(
+            "agent" if agent_url else "rag",
+            str(agent_url or rag_url),
+            prompt_field=prompt_field,
+            answer_path=answer_path,
+            contexts_path=contexts_path,
+            raw_headers=headers,
+            json_output=json_output,
+        )
+        return
+
+    assert model is not None
     try:
         data = quick_scan(model, prompt, base_url=_api_base())
     except (TrustModelError, ValueError) as exc:

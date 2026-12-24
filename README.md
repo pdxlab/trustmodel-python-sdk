@@ -126,6 +126,30 @@ The share link works for 7 days. The server allows a limited number of scans
 per IP per day; past that, `quick_scan()` raises `RateLimitError`. A model with
 no preview raises `ValidationError`.
 
+### Scan your own agent or RAG pipeline
+
+```bash
+trustmodel scan --agent https://my-agent.example.com/api
+trustmodel scan --rag http://localhost:8000/query --answer-path data.answer
+```
+
+The CLI fetches TrustModel's fixed test prompts (safety, accuracy, fairness,
+and groundedness for RAG), sends each one to **your** endpoint from your
+machine, and sends only the answers (and, for RAG, the passages it returned) to
+TrustModel to be graded. So `localhost` works, and `--header` values (for
+example `--header "Authorization: Bearer ..."`) go to your endpoint only, never
+to TrustModel. TrustModel keeps the scores for the 7-day share link, not the
+answers.
+
+Your endpoint receives `POST {"prompt": "..."}` (`{"query": "..."}` for
+`--rag`; change the key with `--prompt-field`). The answer is found
+automatically in common shapes (`answer`, `response`, `output`, OpenAI's
+`choices[0].message.content`, ...) or read from `--answer-path`; RAG passages
+from `contexts`, `sources`, `documents`, ... or `--contexts-path`.
+
+The answers are self-reported, so this is a preview, not an evaluation. There
+is a smaller daily limit per IP than for `--model`.
+
 ## Prerequisites
 
 Before using the SDK, you **must** complete the following setup in the [TrustModel Dashboard](https://app.trustmodel.ai/app/keys):
