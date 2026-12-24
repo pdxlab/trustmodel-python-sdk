@@ -365,6 +365,6 @@ def test_cli_model_scan_is_unchanged():
     with patch("trustmodel.scan.requests.post", return_value=_resp(200, body)) as post:
         result = CliRunner().invoke(cli_mod.cli, ["--base-url", TM, "scan", "--model", "gpt-4o"])
     assert result.exit_code == 0, result.output
-    assert post.call_args.args[0] == TM + "/v1/public/quick-scan/"
+    assert post.call_args[0][0] == TM + "/v1/public/quick-scan/"
     assert "TrustModel Quick Scan — gpt-4o" in result.output
     assert "model-family estimate" in result.output
