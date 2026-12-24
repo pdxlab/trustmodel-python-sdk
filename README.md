@@ -1744,7 +1744,7 @@ from trustmodel import EdgeRefusedError, EdgeUnreachableError, TrustModelError
 
 try:
     decision = client.guardrails.decide(tool="email.send", args=proposed_args,
-                                        agent_id="my-agent", policy_name="default")
+                                        agent_id="my-agent")
 except EdgeRefusedError as e:      # Edge answered; e.status_code may be None (see below)
     raise PolicyDenial(f"guardrail refused: {e}")
 except EdgeUnreachableError:       # nothing reachable, and fail_mode did not apply
@@ -1775,7 +1775,12 @@ class Decision:
     trust_score: int | None            # Aurora-only
     stale: bool                        # True only for stale-policy / fail-open fallback
     source: str                        # "edge" | "aurora"
+    policy_action: str                 # "allow" | "deny" | "redact" | "audit"
+    enforcement_mode: str | None       # "monitor", or None when not reported (Aurora-only)
+    would_be_decision: str | None      # monitor mode: what the policy would have enforced
 ```
+
+Enforce on `verdict` only. The last three fields are for reporting: `policy_action` is `"audit"` for a call that was allowed and recorded, and `enforcement_mode == "monitor"` means the policy was evaluated but not enforced, so the call was allowed and `would_be_decision` is the verdict it would have had. `None` means the reply didn't report a mode; it doesn't mean the policy was enforced.
 
 The shape is identical regardless of which transport answered — `source` is informational, not branching.
 
@@ -1802,7 +1807,9 @@ The SDK normalizes both wire formats — callers don't need to know — but the 
 | `subject` | `subject` | `subject_id` |
 | `subject_attrs` | `subject_attrs` | *dropped* (Aurora doesn't accept) |
 | `agent_id` | `agent_id` (optional) | `agent_id` (**required**) |
-| `policy_name` | *ignored* (Edge serves one policy per tenant) | `policy_name` |
+| `policy_name` | `policy_name`, only when passed (ignored by an Edge that serves a single policy) | `policy_name`, only when passed |
+
+Leave `policy_name` out to use your organization's primary policy. Pass it only to evaluate a specific policy by name.
 
 When `edge_url` is not configured and Aurora is the only path, a missing `agent_id` raises `ValidationError` at the SDK boundary so customers don't have to debug a 400 from the server.
 
