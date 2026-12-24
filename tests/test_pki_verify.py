@@ -103,9 +103,10 @@ class PKI:
         eku: Optional[List[x509.ObjectIdentifier]] = None,
         not_after: Optional[dt.datetime] = None,
         signer: Optional[Tuple[x509.Certificate, ec.EllipticCurvePrivateKey]] = None,
+        key: Optional[ec.EllipticCurvePrivateKey] = None,
     ) -> x509.Certificate:
         issuer, issuer_key = signer or (self.issuing, self.issuing_key)
-        key = _key()
+        key = key or _key()
         if extensions is None:
             extensions = {
                 1: _utf8("76.00"),
@@ -323,6 +324,20 @@ def test_untrusted_root_fails_and_hides_claims(pki):
         assert result.checks[name].status == SKIPPED
     assert result.ans_name is None and result.trust_score is None
     assert session.requested == []  # never follow URLs from an unvalidated cert
+
+
+def test_leaf_cannot_act_as_an_intermediate(pki):
+    """An agent holds its leaf's private key (CAS returns it for mTLS). It must
+    not be able to sign a leaf for another agent that chains through its own."""
+    agent_key = _key()
+    agent_leaf = pki.leaf(key=agent_key)
+    forged = pki.leaf(ans="helpbot.cisco.com", signer=(agent_leaf, agent_key))
+
+    result = _verify(pki, forged, chain=[agent_leaf, pki.issuing])
+
+    assert result.checks["chain"].status == FAIL
+    assert not result.valid
+    assert result.trust_score is None
 
 
 def test_missing_intermediate_fails(pki):
