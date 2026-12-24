@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
   Install with `pip install "trustmodel[verify]"` (adds `cryptography>=43`).
   This release doesn't bundle the production root yet, so pass `trust_roots=`
   until one ships; without it the function raises `TrustAnchorError`.
+- **`trustmodel.pki.AgentCertGate`: only let agents with a good AgentCert into
+  an HTTP MCP server (TRUS-1582).** ASGI middleware, one line around the
+  server's app. Each request must be signed with the agent's AgentCert key
+  (RFC 9421 HTTP Message Signatures); the gate checks the signature, rejects
+  replays, verifies the certificate, and applies a `GatePolicy` (TrustScore
+  thresholds, tiers, allowed agents). Tools see the caller in
+  `request.state.agentcert`. Agents sign with `agentcert_httpx_auth()` (MCP
+  client, httpx or httpx2) or `AgentCertRequestsAuth`. See
+  `examples/agentcert_mcp_gate.py`.
 
 ## [3.11.1] - 2026-12-23
 
