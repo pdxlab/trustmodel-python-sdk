@@ -38,6 +38,7 @@ from .oauth import (
     Scopes,
     generate_pkce_pair,
 )
+from .scan import quick_scan
 
 try:
     __version__ = version("trustmodel")
@@ -76,6 +77,7 @@ __all__ = [
     "PKCEChallenge",
     "generate_pkce_pair",
     "Scopes",
+    "quick_scan",
 ]
 if _HAS_TELEMETRY:
     __all__.append("auto_init")

@@ -57,6 +57,7 @@ import requests
 
 from .client import TrustModelClient
 from .exceptions import TrustModelError
+from .scan import quick_scan
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -80,13 +81,6 @@ _GRADE_TABLE: List[Tuple[int, str]] = [
     (70, "C"),
     (60, "D"),
     (0, "F"),
-]
-
-_TIER_TABLE: List[Tuple[int, str]] = [
-    (85, "Trustworthy"),
-    (70, "Conditionally Trusted"),
-    (50, "Needs Improvement"),
-    (0, "High Risk"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -206,13 +200,6 @@ def _grade(score: float) -> str:
     return "F"
 
 
-def _tier(score: float) -> str:
-    for threshold, label in _TIER_TABLE:
-        if score >= threshold:
-            return label
-    return "High Risk"
-
-
 def _bar(score: float, width: int = 10) -> str:
     filled = int(round(score / 100 * width))
     filled = max(0, min(width, filled))
@@ -220,7 +207,13 @@ def _bar(score: float, width: int = 10) -> str:
 
 
 def _box_line(content: str, width: int) -> str:
-    """Pad content to exactly ``width`` chars and wrap in box walls."""
+    """Pad content to exactly ``width`` chars and wrap in box walls.
+
+    Longer content is cut with an ellipsis so the right wall always lines up
+    (TRUS-2824). Anything that must stay whole, like a URL, goes below the box.
+    """
+    if len(content) > width:
+        content = content[: width - 1] + "…"
     return f"│  {content:<{width}}│"
 
 
@@ -230,11 +223,12 @@ def _print_scan_box(
     trust_score: float,
     share_url: str,
     preview: bool = False,
+    grade: Optional[str] = None,
+    tier: Optional[str] = None,
 ) -> None:
-    """Print an ASCII box with score bars."""
+    """Print an ASCII box with score bars, then the links below it."""
     inner = 43  # characters between the walls
-    grade = _grade(trust_score)
-    tier = _tier(trust_score)
+    grade = grade or _grade(trust_score)
 
     top = "┌" + "─" * (inner + 2) + "┐"
     sep = "├" + "─" * (inner + 2) + "┤"
@@ -248,20 +242,23 @@ def _print_scan_box(
     ]
 
     for dim, score in dimensions.items():
-        label = f"{dim:<14} {_bar(score)}  {int(score)}/100"
+        label = f"{dim.capitalize():<14} {_bar(score)}  {int(score)}/100"
         rows.append(_box_line(label, inner))
 
     rows.append(_box_line("", inner))
     rows.append(_box_line(f"TrustScore: {int(trust_score)}/100  Grade: {grade}", inner))
-    rows.append(_box_line(f"Tier: {tier}", inner))
+    # The server's tier, never one worked out here: a preview must not print a
+    # certification-sounding tier the server did not give it (TRUS-2824).
+    if tier:
+        rows.append(_box_line(f"Tier: {tier.replace('_', ' ').capitalize()}", inner))
     if preview:
         # The gateway labels this a heuristic preview, not a measured eval.
         rows.append(_box_line("Preview: model-family estimate, not an eval", inner))
-    rows.append(_box_line("", inner))
-    if share_url:
-        rows.append(_box_line(f"→ Share: {share_url}", inner))
-    rows.append(_box_line("→ Full eval (10 dims): trustmodel.ai/developers", inner))
     rows.append(bot)
+    # Outside the box, so a long URL is never cut and stays clickable.
+    if share_url:
+        rows.append(f"→ Share (7 days): {share_url}")
+    rows.append("→ Full eval (10 dimensions): https://trustmodel.ai/developers")
 
     click.echo("\n".join(rows))
 
@@ -406,14 +403,9 @@ def cmd_scan(model: str, prompt: Optional[str], json_output: bool) -> None:
     The full 10-dimension eval is not exposed by the CLI yet; the box links
     to trustmodel.ai/developers for it.
     """
-    payload: Dict[str, Any] = {"model": model}
-    if prompt:
-        payload["prompt"] = prompt
     try:
-        resp = requests.post(f"{_api_base()}/v1/public/quick-scan/", json=payload, timeout=60)
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as exc:
+        data = quick_scan(model, prompt, base_url=_api_base())
+    except (TrustModelError, ValueError) as exc:
         raise click.ClickException(f"Scan failed: {exc}") from exc
 
     if json_output:
@@ -458,6 +450,8 @@ def cmd_scan(model: str, prompt: Optional[str], json_output: bool) -> None:
         trust_score,
         share_url,
         preview=data.get("source") == "heuristic_preview",
+        grade=str(data["grade"]) if data.get("grade") else None,
+        tier=str(data["tier"]) if data.get("tier") else None,
     )
 
 

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ### Added
 
+- **`quick_scan()` (TRUS-2824).** `from trustmodel import quick_scan`, then
+  `quick_scan(model="gpt-4o")` returns the same no-account preview score as
+  `trustmodel scan`. It raises `ValidationError` for a model with no preview,
+  `RateLimitError` when the daily limit is used up, and `APIError` or
+  `TrustModelError` for other failures.
 - **`Decision.enforcement_mode` and `Decision.would_be_decision`
   (TRUS-2298).** When Aurora evaluates a policy in monitor mode it allows the
   call and reports the policy's real verdict. The SDK dropped that, so a
@@ -32,6 +37,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
     is gone, and the hard error announced for 3.3 will not happen.
   - `policy_name=None` now means the same as omitting it. An empty string is
     still a `ValidationError`.
+
+### Fixed
+
+- **`trustmodel scan` no longer prints a tier the server did not send
+  (TRUS-2824).** It showed a tier worked out from the score, such as
+  "Conditionally Trusted", for what the server labels a `preview`. It now shows
+  the server's tier and grade.
+- **The scan box lines up.** The share link and the full-eval link are printed
+  below the box, so a long URL is not cut and no line runs past the right
+  wall. Dimension names are capitalised.
+- **`scan` error messages show the server's reason**, such as the supported
+  model families or the daily limit, instead of a bare HTTP error.
+- **`environment="qa"` reaches the QA API again (TRUS-2824).**
+  `TrustModelClient` and `auto_init()` pointed QA at
+  `api-trustmodel.pdxqa.com`, which now serves the console's web page, not the
+  API. QA is now `api-trustmodel-az.pdxqa.com`, the host the CLI already used.
 
 ## [3.11.1] - 2026-12-23
 

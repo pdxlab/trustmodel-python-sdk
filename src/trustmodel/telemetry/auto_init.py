@@ -24,9 +24,12 @@ logger = logging.getLogger(__name__)
 _initialized = False
 _tracer_provider: Optional[SDKTracerProvider] = None
 
+# QA is the Azure gateway. api-trustmodel.pdxqa.com no longer serves the API
+# (it answers with the console's static site), so environment="qa" failed
+# against it (TRUS-2824). cli.ENVIRONMENT_URLS names the same roots.
 ENVIRONMENT_URLS = {
     "local": "http://localhost:8000",
-    "qa": "https://api-trustmodel.pdxqa.com",
+    "qa": "https://api-trustmodel-az.pdxqa.com",
     "production": "https://api.trustmodel.ai",
 }
 
