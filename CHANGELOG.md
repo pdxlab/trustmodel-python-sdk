@@ -5,6 +5,18 @@ All notable changes to the TrustModel Python SDK will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/## [Unreleased]/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [Unreleased].html).
 
+## [Unreleased]
+
+### Added
+
+- **`trustmodel.pki.verify_agentcert()`: check an AgentCert certificate
+  yourself (TRUS-1575).** It validates the chain to the TrustModel AgentCert
+  root, checks the issuing CA's CRL, reads the TrustScore, validation level and
+  dimension extensions, and confirms the cert's entry in the transparency log.
+  Install with `pip install "trustmodel[verify]"` (adds `cryptography>=43`).
+  This release doesn't bundle the production root yet, so pass `trust_roots=`
+  until one ships; without it the function raises `TrustAnchorError`.
+
 ## [3.11.1] - 2026-12-23
 
 A **security** patch release. It contains only the fix below; upgrade if you
