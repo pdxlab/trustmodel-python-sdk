@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import logging
 import math
-import warnings
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from ..exceptions import EdgeRefusedError, EdgeUnreachableError, ValidationError
@@ -50,22 +49,6 @@ logger = logging.getLogger(__name__)
 _EDGE_TIMEOUT_SECONDS = 5.0
 
 _VALID_FAIL_MODES = ("closed", "open")
-
-# TRUS-1556 P2 breaking-change sentinel. The old ``policy_name="default"``
-# default silently routes uncovered actions through whatever the org's
-# ``default`` row happens to say — historically allow-all. 3.2.2 warns
-# when the caller relies on the default; 3.3 will remove it entirely
-# (see docs/migrating-to-3.3.md). Sentinel object rather than the
-# string ``"default"`` so we can distinguish "explicitly passed
-# 'default'" from "omitted and defaulted".
-_POLICY_NAME_UNSET = object()
-
-_DEPRECATION_MSG = (
-    "guardrails.decide(): omitting policy_name is deprecated and "
-    "will be a hard error in trustmodel 3.3. Pass an explicit "
-    'policy_name="..." (or "default" if you really want the '
-    "org's default policy). See docs/migrating-to-3.3.md."
-)
 
 
 class GuardrailsEndpoint:
@@ -208,7 +191,7 @@ class GuardrailsEndpoint:
         subject: Optional[str] = None,
         subject_attrs: Optional[Mapping[str, Any]] = None,
         agent_id: Optional[str] = None,
-        policy_name: Any = _POLICY_NAME_UNSET,
+        policy_name: Optional[str] = None,
     ) -> Decision:
         """Decide whether to allow / deny / redact a tool call.
 
@@ -234,9 +217,11 @@ class GuardrailsEndpoint:
                 a missing ``agent_id`` raises
                 :class:`~trustmodel.exceptions.ValidationError`.
                 Optional for Edge.
-            policy_name: Aurora policy name to evaluate against
-                (default ``"default"``). Aurora-only — Edge serves one
-                policy per tenant and ignores this kwarg.
+            policy_name: Name of the policy to evaluate against. Leave it
+                out to use your organization's primary policy; it is then
+                not sent, and the server picks. A name you pass, including
+                ``"default"``, is sent as given. An Edge that serves a single
+                policy ignores it.
 
         Returns:
             A :class:`Decision` with the normalized verdict shape. Use
@@ -285,22 +270,14 @@ class GuardrailsEndpoint:
         if agent_id is None:
             agent_id = self._client.agent_id
 
-        # TRUS-1556 P2: warn on implicit policy_name; 3.3 will make this
-        # a ValidationError. Compute the effective name here so the rest
-        # of the function still sees a string.
-        if policy_name is _POLICY_NAME_UNSET:
-            warnings.warn(
-                _DEPRECATION_MSG,
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            resolved_policy_name = "default"
-        elif not isinstance(policy_name, str):
-            raise ValidationError("guardrails.decide(): policy_name must be a string")
-        elif not policy_name.strip():
-            raise ValidationError("guardrails.decide(): policy_name must not be empty")
-        else:
-            resolved_policy_name = policy_name
+        # TRUS-2298 — an omitted name stays omitted, as in the Node SDK, so the
+        # server picks the tenant's primary policy (TRUS-1900). Sending
+        # "default" for the caller bypassed the primary one.
+        if policy_name is not None:
+            if not isinstance(policy_name, str):
+                raise ValidationError("guardrails.decide(): policy_name must be a string")
+            if not policy_name.strip():
+                raise ValidationError("guardrails.decide(): policy_name must not be empty")
 
         args_dict: Dict[str, Any] = dict(args) if args is not None else {}
         edge = self._edge_transport()
@@ -325,7 +302,7 @@ class GuardrailsEndpoint:
                     subject=subject,
                     subject_attrs=dict(subject_attrs) if subject_attrs else None,
                     agent_id=agent_id,
-                    policy_name=resolved_policy_name,
+                    policy_name=policy_name,
                 )
                 raw = edge.post("/v1/decide", body, timeout=_EDGE_TIMEOUT_SECONDS)
                 return _decision_from_edge(raw)
@@ -359,7 +336,7 @@ class GuardrailsEndpoint:
                 args=args_dict,
                 subject=subject,
                 agent_id=agent_id,
-                policy_name=resolved_policy_name,
+                policy_name=policy_name,
             )
             try:
                 raw = aurora.post("/api/v1/guardrails/check", body, timeout=self._client._timeout)
@@ -482,7 +459,7 @@ def _build_edge_body(
     subject: Optional[str],
     subject_attrs: Optional[Dict[str, Any]],
     agent_id: Optional[str],
-    policy_name: str,
+    policy_name: Optional[str],
 ) -> Dict[str, Any]:
     # TRUS-1715 — ``policy_name`` was missing from the Edge body pre-3.4.1.
     # ``decide()`` validated the kwarg at the entry point and then silently
@@ -490,7 +467,9 @@ def _build_edge_body(
     # (``default``) regardless of what the caller asked for. Aurora carried
     # it correctly on the parallel builder, so cross-transport parity was
     # broken. Reported by Praga @ xspan against SDK 3.3.x.
-    body: Dict[str, Any] = {"tool": tool, "args": args, "policy_name": policy_name}
+    body: Dict[str, Any] = {"tool": tool, "args": args}
+    if policy_name is not None:
+        body["policy_name"] = policy_name
     if subject is not None:
         body["subject"] = subject
     if subject_attrs is not None:
@@ -506,14 +485,15 @@ def _build_aurora_body(
     args: Dict[str, Any],
     subject: Optional[str],
     agent_id: str,
-    policy_name: str,
+    policy_name: Optional[str],
 ) -> Dict[str, Any]:
     body: Dict[str, Any] = {
         "agent_id": agent_id,
         "action_type": tool,
         "action_payload": args,
-        "policy_name": policy_name,
     }
+    if policy_name is not None:
+        body["policy_name"] = policy_name
     if subject is not None:
         body["subject_id"] = subject
     return body
@@ -550,6 +530,21 @@ def _latency_ms(value: Any) -> float:
     return latency if math.isfinite(latency) else 0.0
 
 
+_EDGE_ARGS_PREFIX = "args."
+
+
+def _edge_redaction_path(path: Any) -> str:
+    """``args.ssn`` → ``ssn``.
+
+    TRUS-2920 — Edge names a redacted field from the root of its request;
+    ``Decision.applied_args`` walks paths relative to the tool arguments. With
+    the prefix left on, every path missed and nothing was redacted. Aurora
+    strips it server-side, so only Edge replies need this.
+    """
+    text = str(path)
+    return text[len(_EDGE_ARGS_PREFIX) :] if text.startswith(_EDGE_ARGS_PREFIX) else text
+
+
 def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
     redactions = raw.get("redactions") or []
     if not isinstance(redactions, list):
@@ -573,7 +568,7 @@ def _decision_from_edge(raw: Dict[str, Any]) -> Decision:
         policy_action=policy_action,
         rule_id=str(raw.get("rule_id", "") or ""),
         reason=str(raw.get("reason", "") or ""),
-        redactions=[str(p) for p in redactions],
+        redactions=[_edge_redaction_path(p) for p in redactions],
         matched_framework_tags=[str(t) for t in framework_tags],
         latency_ms=_latency_ms(raw.get("latency_ms")),
         policy_id=raw.get("policy_id") or None,
@@ -602,6 +597,11 @@ def _decision_from_aurora(raw: Dict[str, Any]) -> Decision:
     if not policy_action:
         audited = verdict == "allow" and evidence.get("rails_action") == _AUDIT
         policy_action = _AUDIT if audited else verdict
+    # TRUS-2298 — monitor mode (TRUS-1903) applies ``allow`` and reports the
+    # policy's own verdict beside it. Set only when the reply says so: the org
+    # fail-mode reply carries no evidence, and calling it enforced would be a guess.
+    enforcement_mode = evidence.get("enforcement_mode")
+    would_be_decision = evidence.get("would_be_decision")
     return Decision(
         verdict=verdict,
         policy_action=policy_action,
@@ -615,4 +615,6 @@ def _decision_from_aurora(raw: Dict[str, Any]) -> Decision:
         trust_score=trust_score_int,
         stale=False,
         source="aurora",
+        enforcement_mode=enforcement_mode if isinstance(enforcement_mode, str) else None,
+        would_be_decision=would_be_decision if isinstance(would_be_decision, str) else None,
     )
