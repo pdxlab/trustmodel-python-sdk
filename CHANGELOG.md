@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+## [3.12.0] - 2026-12-24
+
+A **minor** release: new CLI scans, `quick_scan()` and monitor-mode fields. One
+behaviour change: `decide()` without `policy_name` now uses your primary
+policy. Calls that pass a name are unchanged.
+
 ### Added
 
 - **`trustmodel scan --agent URL` and `--rag URL` (TRUS-2840).** A preview
