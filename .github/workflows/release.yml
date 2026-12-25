@@ -295,10 +295,10 @@ jobs:
           ### 🔗 Links
           - [TestPyPI Package](https://test.pypi.org/project/trustmodel/${{ steps.version.outputs.version }}/)
           - [Documentation](https://docs.trustmodel.ai/sdk/python)
-          - [Changelog](https://github.com/trustmodel/trustmodel-python-sdk/blob/main/CHANGELOG.md)
+          - [Changelog](https://github.com/pdxlab/trustmodel-python-sdk/blob/main/CHANGELOG.md)
 
           ### 📋 Changes
-          See [CHANGELOG.md](https://github.com/trustmodel/trustmodel-python-sdk/blob/main/CHANGELOG.md) for detailed changes.
+          See [CHANGELOG.md](https://github.com/pdxlab/trustmodel-python-sdk/blob/main/CHANGELOG.md) for detailed changes.
         files: |
           dist/*
         draft: false
