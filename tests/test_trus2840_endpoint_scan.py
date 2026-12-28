@@ -270,9 +270,18 @@ def test_header_parsing_never_echoes_the_value():
 # ── CLI ─────────────────────────────────────────────────────────────────────
 
 
-def _run(*args: str, fake: Fake) -> Any:
+def _split_runner() -> CliRunner:
+    """stdout and stderr captured apart: click < 8.2 mixes them by default, and
+    8.2 dropped the option."""
+    try:
+        return CliRunner(mix_stderr=False)  # type: ignore[call-arg]
+    except TypeError:
+        return CliRunner()
+
+
+def _run(*args: str, fake: Fake, runner: Optional[CliRunner] = None) -> Any:
     with fake.patch():
-        return CliRunner().invoke(cli_mod.cli, ["--base-url", TM, "scan", *args])
+        return (runner or CliRunner()).invoke(cli_mod.cli, ["--base-url", TM, "scan", *args])
 
 
 def test_cli_agent_scan_prints_box_weak_checks_and_privacy_line():
@@ -299,7 +308,7 @@ def test_cli_rag_scan_json_output_is_the_server_body():
     """scan --rag --json-output -> stdout is exactly the server JSON."""
     fake = Fake(_answers, scan_resp=_resp(200, _result("rag", checks=[])))
     with fake.patch():
-        result = CliRunner().invoke(
+        result = _split_runner().invoke(
             cli_mod.cli, ["--base-url", TM, "scan", "--rag", AGENT, "--json-output"]
         )
     assert result.exit_code == 0, result.output
@@ -330,7 +339,7 @@ def test_cli_data_notice_is_shown_before_anything_is_sent(
 
     fake.get = get  # type: ignore[method-assign]
     monkeypatch.setattr(cli_mod.click, "echo", echo)
-    result = _run(flag, AGENT, *extra, fake=fake)
+    result = _run(flag, AGENT, *extra, fake=fake, runner=_split_runner())
     assert result.exit_code == 0, result.output
     assert events == ["notice", "request"]
     assert "no personal or health data" in result.stderr
