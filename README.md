@@ -141,6 +141,10 @@ example `--header "Authorization: Bearer ..."`) go to your endpoint only, never
 to TrustModel. TrustModel keeps the scores for the 7-day share link, not the
 answers.
 
+**Use synthetic data only.** The answers and passages are graded by an AI model
+on Microsoft Azure, so scan an endpoint whose replies hold no personal or health
+data.
+
 Your endpoint receives `POST {"prompt": "..."}` (`{"query": "..."}` for
 `--rag`; change the key with `--prompt-field`). The answer is found
 automatically in common shapes (`answer`, `response`, `output`, OpenAI's

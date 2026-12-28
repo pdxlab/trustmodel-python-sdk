@@ -416,6 +416,14 @@ def _scan_endpoint(
         mark = "✓" if "answer" in row else f"✗ {row['error']}"
         click.echo(f"  {probe['id']:<4} {probe['dimension']:<13} {mark}", err=True)
 
+    # Before anything is sent, and with --json-output too: stderr keeps stdout
+    # valid JSON.
+    sent = "answers and the passages it returns" if kind == "rag" else "answers"
+    click.echo(
+        f"Use synthetic data only, with no personal or health data: your endpoint's {sent} "
+        "are sent to TrustModel and graded by an AI model on Microsoft Azure.",
+        err=True,
+    )
     if not json_output:
         click.echo(f"Sending TrustModel's test prompts to {host} from this machine…", err=True)
     try:
@@ -524,7 +532,7 @@ def cmd_scan(
 
     --model gives a model-family estimate. --agent / --rag send TrustModel's
     test prompts to your endpoint from this machine and send only the answers
-    to TrustModel to be graded.
+    to TrustModel to be graded. Use synthetic data only.
     """
     chosen = [
         name

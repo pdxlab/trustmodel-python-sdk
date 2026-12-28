@@ -10,6 +10,10 @@ How it works (TRUS-2840):
    to TrustModel to be graded (``POST /v1/public/endpoint-scan/``). TrustModel
    keeps the scores for the 7-day share link, not the answers.
 
+Use synthetic data only: the answers and passages are graded by an AI model on
+Microsoft Azure, so they must hold no personal or health data. The CLI says so
+before it sends anything; ``endpoint_scan()`` itself prints nothing.
+
 No API key needed; the server limits scans per IP. The answers are
 self-reported, so the result is a preview, not an evaluation.
 

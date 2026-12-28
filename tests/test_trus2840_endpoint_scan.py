@@ -306,6 +306,49 @@ def test_cli_rag_scan_json_output_is_the_server_body():
     assert json.loads(result.stdout)["scan_kind"] == "rag"
 
 
+@pytest.mark.parametrize("extra", [[], ["--json-output"]])
+@pytest.mark.parametrize("flag", ["--agent", "--rag"])
+def test_cli_data_notice_is_shown_before_anything_is_sent(
+    flag: str, extra: List[str], monkeypatch: pytest.MonkeyPatch
+):
+    """scan --agent / --rag, with and without --json-output -> the synthetic
+    data notice is on stderr before the first request, and not on stdout."""
+    events: List[str] = []
+    real_echo = cli_mod.click.echo
+
+    def echo(message: Any = None, **kw: Any) -> None:
+        if "synthetic data only" in str(message):
+            events.append("notice")
+        real_echo(message, **kw)
+
+    fake = Fake(_answers, scan_resp=_resp(200, _result(flag.strip("-"))))
+    real_get = fake.get
+
+    def get(url: str, **kw: Any) -> MagicMock:
+        events.append("request")
+        return real_get(url, **kw)
+
+    fake.get = get  # type: ignore[method-assign]
+    monkeypatch.setattr(cli_mod.click, "echo", echo)
+    result = _run(flag, AGENT, *extra, fake=fake)
+    assert result.exit_code == 0, result.output
+    assert events == ["notice", "request"]
+    assert "no personal or health data" in result.stderr
+    assert "Microsoft Azure" in result.stderr
+    assert ("passages" in result.stderr) == (flag == "--rag")
+    assert "synthetic" not in result.stdout
+    if extra:
+        assert json.loads(result.stdout)["trust_score"] == 72
+
+
+def test_cli_model_scan_has_no_data_notice():
+    """scan --model sends no answers -> no notice."""
+    with patch.object(cli_mod, "quick_scan", return_value=_result()):
+        result = CliRunner().invoke(cli_mod.cli, ["--base-url", TM, "scan", "--model", "gpt-4o"])
+    assert result.exit_code == 0, result.output
+    assert "synthetic data" not in result.output
+
+
 def test_cli_custom_field_and_path_are_used():
     """--prompt-field message --answer-path data.reply -> sent as
     {"message": ...}, answer read from data.reply."""

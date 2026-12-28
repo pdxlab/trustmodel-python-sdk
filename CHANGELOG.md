@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+### Changed
+
+- **`trustmodel scan --agent` / `--rag` says what it sends before it sends it
+  (TRUS-2840).** It now asks for synthetic data only, with no personal or health
+  data, and says the answers are graded by an AI model on Microsoft Azure. The
+  notice goes to stderr, with `--json-output` too, so stdout is still valid JSON.
+
 ## [3.12.0] - 2026-12-24
 
 A **minor** release: new CLI scans, `quick_scan()` and monitor-mode fields. One
