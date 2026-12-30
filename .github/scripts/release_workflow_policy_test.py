@@ -323,6 +323,12 @@ class ReleaseWorkflowPolicy(unittest.TestCase):
         found = tag_check_failures(WORKFLOWS / "release.yml", WORKFLOWS / "publish-production.yml")
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
+    def test_release_notes_link_to_this_repository(self):
+        for name in ("release.yml", "publish-production.yml"):
+            text = (WORKFLOWS / name).read_text()
+            owners = set(re.findall(r"github\.com/([^/\s]+)/trustmodel-python-sdk", text))
+            self.assertEqual(owners, {"pdxlab"}, f"{name}: release notes link to the wrong repository")
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 3:
