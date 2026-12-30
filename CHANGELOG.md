@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+### Added
+
+- **`trustmodel eval --suite` compares agent versions on fixed scenarios
+  (TRUS-2873).** Give it a scenario file and one `--run LABEL=TRACE_FILE` per
+  version. It checks each decision against the expected one, gets a TrustScore
+  for each version and, with `--report`, writes a side-by-side HTML page you can
+  print to PDF. All files and the total credits are checked before the first
+  upload. Each run is billed as one agent trace evaluation. See
+  `docs/eval-suites.md`.
+
 ## [3.12.1] - 2026-12-30
 
 A **patch** release: a notice before agent and RAG scans. No API change.
