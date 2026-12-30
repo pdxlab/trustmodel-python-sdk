@@ -145,7 +145,7 @@ class TestSuiteGate:
         assert out["passed"] is True
         assert out["frameworks"] == ["hipaa", "owasp-asi"]
         assert [r["evaluation_run_id"] for r in out["runs"]] == [1, 2]
-        call = client.agentic.evaluate.call_args_list[1].kwargs
+        _, call = client.agentic.evaluate.call_args_list[1]  # .kwargs needs Python 3.8
         assert call["name"] == "gate - second"
         assert call["goal"] == "Decide a made-up request"
         assert call["frameworks"] == ["hipaa", "owasp-asi"]
