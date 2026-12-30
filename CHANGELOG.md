@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+## [3.12.1] - 2026-12-30
+
+A **patch** release: a notice before agent and RAG scans. No API change.
+
 ### Changed
 
 - **`trustmodel scan --agent` / `--rag` says what it sends before it sends it
