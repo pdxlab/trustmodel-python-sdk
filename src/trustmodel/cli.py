@@ -57,6 +57,7 @@ from urllib.parse import quote, urlparse
 import click
 import requests
 
+from . import eval_suite
 from .client import TrustModelClient
 from .endpoint_scan import endpoint_scan, parse_header
 from .exceptions import TrustModelError
@@ -974,6 +975,16 @@ DEFAULT_POLL_INTERVAL_SECONDS = 15
 _NO_SCORE_STATUSES = frozenset({"failed", "cancelled", "payment_pending", "payment_failed"})
 _COMPLETED = "completed"
 
+_SUITE_HELP = (
+    "Scenario suite: a JSON file, or its name when it is in the current folder. "
+    "Use with --run instead of --trace-file and --goal."
+)
+_RUN_HELP = (
+    "LABEL=TRACE_FILE: one agent version's traces for the suite. Repeat to compare "
+    "versions; each one is billed as one evaluation."
+)
+_REPORT_HELP = "With --suite: write a comparison page (HTML, print it for a PDF)."
+
 
 def _add_eval_parser(sub: Any) -> None:
     ev = sub.add_parser(
@@ -986,11 +997,12 @@ def _add_eval_parser(sub: Any) -> None:
         ),
     )
     ev.add_argument(
-        "--trace-file",
-        required=True,
-        help="Agent trace file (.json or .jsonl) produced by your test run.",
+        "--trace-file", help="Agent trace file (.json or .jsonl) produced by your test run."
     )
-    ev.add_argument("--goal", required=True, help="What the agent was asked to do.")
+    ev.add_argument("--goal", help="What the agent was asked to do.")
+    ev.add_argument("--suite", help=_SUITE_HELP)
+    ev.add_argument("--run", dest="runs", action="append", help=_RUN_HELP)
+    ev.add_argument("--report", help=_REPORT_HELP)
     ev.add_argument("--name", required=True, help="A name for this evaluation (e.g. build id).")
     ev.add_argument(
         "--agent-framework",
@@ -1043,6 +1055,18 @@ def _add_eval_parser(sub: Any) -> None:
 
 
 def _validate_eval_args(args: argparse.Namespace) -> None:
+    if args.suite:
+        if args.trace_file or args.goal:
+            raise _UsageError("--suite takes --run, not --trace-file or --goal.")
+        if not args.runs:
+            raise _UsageError("--suite needs at least one --run LABEL=TRACE_FILE.")
+        if args.report and not os.path.isdir(os.path.dirname(args.report) or "."):
+            raise _UsageError("the --report folder does not exist.")
+    else:
+        if args.runs or args.report:
+            raise _UsageError("--run and --report need --suite.")
+        if not args.trace_file or not args.goal:
+            raise _UsageError("--trace-file and --goal are required (or use --suite).")
     if not 0 <= args.fail_below <= 100:
         raise _UsageError("--fail-below must be between 0 and 100.")
     if args.timeout < 1:
@@ -1120,17 +1144,107 @@ def _wait_for_result(
         time.sleep(min(poll_interval, remaining))
 
 
-def _cmd_eval(args: argparse.Namespace) -> int:
-    _validate_eval_args(args)
-    result: Dict[str, Any] = {
+def _new_result(fail_below: float) -> Dict[str, Any]:
+    return {
         "evaluation_run_id": None,
         "status": None,
         "overall_score": None,
-        "threshold": args.fail_below,
+        "threshold": fail_below,
         "grade": None,
         "passed": False,
         "reason": None,
     }
+
+
+def _call_reason(exc: Exception) -> str:
+    if isinstance(exc, TrustModelError):
+        return _error_reason(exc)
+    # The trace upload raises raw requests errors whose text carries
+    # the signed upload URL (a write credential): report only the kind
+    # and the HTTP status, never the message.
+    resp = getattr(exc, "response", None)
+    code = f" (HTTP {resp.status_code})" if resp is not None else ""
+    return f"error: trace upload failed: {type(exc).__name__}{code}"
+
+
+def _start_evaluation(
+    client: TrustModelClient,
+    args: argparse.Namespace,
+    result: Dict[str, Any],
+    file_path: str,
+    goal: str,
+    name: str,
+    frameworks: Optional[List[str]],
+) -> bool:
+    """Upload the trace and create the run; on failure set the reason."""
+    try:
+        created = client.agentic.evaluate(
+            file_path=file_path,
+            goal=goal,
+            name=name,
+            agent_framework=args.agent_framework,
+            agent_model=args.agent_model,
+            frameworks=frameworks,
+            # The server binds a run to an agent through governed_agent
+            # (slug or UUID, checked against the key's organization, refused
+            # with a 400 before any charge when unknown); it does not read
+            # agent_id on this endpoint.
+            governed_agent=args.agent_id,
+        )
+    except (TrustModelError, requests.exceptions.RequestException) as exc:
+        result["reason"] = _call_reason(exc)
+        return False
+    result["evaluation_run_id"] = created.evaluation_run_id
+    result["status"] = created.status
+    print(f"Evaluation {created.evaluation_run_id} started.", file=sys.stderr)
+    return True
+
+
+def _finish_evaluation(
+    client: TrustModelClient, args: argparse.Namespace, result: Dict[str, Any]
+) -> Any:
+    """Wait for the score and fill ``result``; None when there is no score."""
+    try:
+        detail = _wait_for_result(
+            client, result["evaluation_run_id"], args.timeout, args.poll_interval
+        )
+    except (TrustModelError, requests.exceptions.RequestException) as exc:
+        result["reason"] = _call_reason(exc)
+        return None
+
+    result["status"] = detail.status
+
+    if detail.status != _COMPLETED:
+        if detail.status in _NO_SCORE_STATUSES:
+            result["reason"] = f"evaluation ended with status '{detail.status}'"
+        else:
+            result["reason"] = f"timed out after {args.timeout}s"
+        return None
+
+    # A completed run that measured nothing must fail closed, never read as
+    # a pass (--fail-below 0) or as a real failing score. The server stores
+    # overall_score with a 0.0 default, so "unscored" arrives as 0.0 with no
+    # scored categories, not as None.
+    if not _has_measured_score(detail):
+        result["reason"] = "evaluation completed without a measured score"
+        return None
+
+    # Only a measured score (and its grade) is reported: the server sends
+    # 0.0 and an "F" for runs that scored nothing.
+    result["overall_score"] = detail.overall_score
+    result["grade"] = detail.grade
+    result["passed"] = detail.overall_score >= args.fail_below
+    result["reason"] = (
+        "score at or above threshold" if result["passed"] else "score below threshold"
+    )
+    return detail
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    _validate_eval_args(args)
+    if args.suite:
+        return _cmd_eval_suite(args)
+    result = _new_result(args.fail_below)
     # Exit 1 means "below threshold" here, so a client error must not reach
     # main()'s generic TrustModelError → 1 mapping.
     try:
@@ -1140,72 +1254,137 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         _emit(result, args.output)
         return EXIT_NO_SCORE
     try:
-        try:
-            created = client.agentic.evaluate(
-                file_path=args.trace_file,
-                goal=args.goal,
-                name=args.name,
-                agent_framework=args.agent_framework,
-                agent_model=args.agent_model,
-                frameworks=args.frameworks,
-                # The server binds a run to an agent through governed_agent
-                # (slug or UUID, checked against the key's organization, refused
-                # with a 400 before any charge when unknown); it does not read
-                # agent_id on this endpoint.
-                governed_agent=args.agent_id,
-            )
-            result["evaluation_run_id"] = created.evaluation_run_id
-            result["status"] = created.status
-            print(f"Evaluation {created.evaluation_run_id} started.", file=sys.stderr)
-            detail = _wait_for_result(
-                client, created.evaluation_run_id, args.timeout, args.poll_interval
-            )
-        except TrustModelError as exc:
-            result["reason"] = _error_reason(exc)
-            _emit(result, args.output)
-            return EXIT_NO_SCORE
-        except requests.exceptions.RequestException as exc:
-            # The trace upload raises raw requests errors whose text carries
-            # the signed upload URL (a write credential): report only the kind
-            # and the HTTP status, never the message.
-            resp = getattr(exc, "response", None)
-            code = f" (HTTP {resp.status_code})" if resp is not None else ""
-            result["reason"] = f"error: trace upload failed: {type(exc).__name__}{code}"
-            _emit(result, args.output)
-            return EXIT_NO_SCORE
-
-        result["status"] = detail.status
-
-        if detail.status != _COMPLETED:
-            if detail.status in _NO_SCORE_STATUSES:
-                result["reason"] = f"evaluation ended with status '{detail.status}'"
-            else:
-                result["reason"] = f"timed out after {args.timeout}s"
-            _emit(result, args.output)
-            return EXIT_NO_SCORE
-
-        # A completed run that measured nothing must fail closed, never read as
-        # a pass (--fail-below 0) or as a real failing score. The server stores
-        # overall_score with a 0.0 default, so "unscored" arrives as 0.0 with no
-        # scored categories, not as None.
-        if not _has_measured_score(detail):
-            result["reason"] = "evaluation completed without a measured score"
-            _emit(result, args.output)
-            return EXIT_NO_SCORE
-
-        # Only a measured score (and its grade) is reported: the server sends
-        # 0.0 and an "F" for runs that scored nothing.
-        result["overall_score"] = detail.overall_score
-        result["grade"] = detail.grade
-
-        result["passed"] = detail.overall_score >= args.fail_below
-        result["reason"] = (
-            "score at or above threshold" if result["passed"] else "score below threshold"
+        started = _start_evaluation(
+            client, args, result, args.trace_file, args.goal, args.name, args.frameworks
         )
-        _emit(result, args.output)
-        return EXIT_PASSED if result["passed"] else EXIT_BELOW_THRESHOLD
+        scored = started and _finish_evaluation(client, args, result) is not None
     finally:
         client.close()
+    _emit(result, args.output)
+    if not scored:
+        return EXIT_NO_SCORE
+    return EXIT_PASSED if result["passed"] else EXIT_BELOW_THRESHOLD
+
+
+def _parse_runs(values: List[str]) -> List[Tuple[str, str]]:
+    runs: List[Tuple[str, str]] = []
+    for value in values:
+        label, _, path = (part.strip() for part in value.partition("="))
+        if not label or not path:
+            raise _UsageError("--run must be LABEL=TRACE_FILE.")
+        if label in [seen for seen, _ in runs]:
+            raise _UsageError(f"--run label '{label}' is used twice.")
+        runs.append((label, path))
+    return runs
+
+
+def _cmd_eval_suite(args: argparse.Namespace) -> int:
+    """Grade every run against the suite, then score each one (TRUS-2873).
+
+    All files are checked before the first upload, so a bad trace file costs
+    nothing. A run passes when enough decisions are correct and its TrustScore
+    is at or above ``--fail-below``; the gate passes when every run does.
+    """
+    try:
+        suite = eval_suite.load_suite(args.suite)
+        pairs = _parse_runs(args.runs)
+        graded = [eval_suite.grade_traces(suite, label, path) for label, path in pairs]
+    except eval_suite.SuiteError as exc:
+        raise _UsageError(str(exc)) from None
+
+    # dict.fromkeys drops duplicates and keeps the order.
+    frameworks = list(dict.fromkeys(suite.get("frameworks", []) + (args.frameworks or [])))
+    runs: List[Dict[str, Any]] = []
+    for (label, _), grade in zip(pairs, graded):
+        run = _new_result(args.fail_below)
+        run.update(
+            label=label,
+            correct=grade["correct"],
+            total=grade["total"],
+            wrong=grade["wrong"],
+            decisions_met=grade["met"],
+            decisions=grade["decisions"],
+            dimensions=None,
+            frameworks=None,
+        )
+        runs.append(run)
+    result: Dict[str, Any] = {
+        "suite": suite["id"],
+        "name": args.name,
+        "clinically_approved": suite["clinically_approved"],
+        "min_correct": suite["min_correct"],
+        "frameworks": frameworks,
+        "passed": False,
+        "reason": None,
+        "runs": runs,
+    }
+
+    try:
+        client = _make_eval_client(args)
+    except TrustModelError as exc:
+        result["reason"] = f"error: {exc}"
+        _emit(result, args.output)
+        return EXIT_NO_SCORE
+    try:
+        # Each upload checks the balance for itself only. Check the total first,
+        # so a comparison is not paid for and then left half done.
+        try:
+            needed = client.agentic.get_pricing().credits_required * len(runs)
+            available = client.credits.get_balance().total_credits_available
+        except (TrustModelError, requests.exceptions.RequestException) as exc:
+            why = str(exc) if isinstance(exc, TrustModelError) else type(exc).__name__
+            result["reason"] = f"error: could not check credits: {why}"
+            _emit(result, args.output)
+            return EXIT_NO_SCORE
+        if available < needed:
+            result["reason"] = (
+                f"error: insufficient credits: {needed:g} required for {len(runs)} runs, "
+                f"{available:g} remaining"
+            )
+            _emit(result, args.output)
+            return EXIT_NO_SCORE
+
+        # Start them all, then wait: the server scores them side by side.
+        started = [
+            _start_evaluation(
+                client,
+                args,
+                run,
+                path,
+                suite["goal"],
+                f"{args.name} - {run['label']}",
+                frameworks or None,
+            )
+            for run, (_, path) in zip(runs, pairs)
+        ]
+        for run, ok in zip(runs, started):
+            detail = _finish_evaluation(client, args, run) if ok else None
+            if detail is None:
+                continue
+            run["dimensions"] = eval_suite.dimension_scores(detail)
+            run["frameworks"] = eval_suite.framework_results(detail, frameworks)
+            if not run["decisions_met"]:
+                run["passed"] = False
+                run["reason"] = "too few correct decisions"
+    finally:
+        client.close()
+
+    unscored = [run["label"] for run in runs if run["overall_score"] is None]
+    failed = [run["label"] for run in runs if not run["passed"]]
+    result["passed"] = not failed
+    if unscored:
+        result["reason"] = f"no score for: {', '.join(unscored)}"
+    elif failed:
+        result["reason"] = f"not passed: {', '.join(failed)}"
+    else:
+        result["reason"] = "every run passed"
+    _emit(result, args.output)
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as fh:
+            fh.write(eval_suite.render_report(suite, result, args.fail_below))
+    if unscored:
+        return EXIT_NO_SCORE
+    return EXIT_PASSED if result["passed"] else EXIT_BELOW_THRESHOLD
 
 
 def _make_eval_client(args: argparse.Namespace) -> TrustModelClient:
@@ -1237,10 +1416,13 @@ def _run_eval(args: argparse.Namespace) -> int:
 )
 @click.option(
     "--trace-file",
-    required=True,
+    default=None,
     help="Agent trace file (.json or .jsonl) produced by your test run.",
 )
-@click.option("--goal", required=True, help="What the agent was asked to do.")
+@click.option("--goal", default=None, help="What the agent was asked to do.")
+@click.option("--suite", default=None, help=_SUITE_HELP)
+@click.option("--run", "runs", multiple=True, help=_RUN_HELP)
+@click.option("--report", default=None, help=_REPORT_HELP)
 @click.option("--name", required=True, help="A name for this evaluation (e.g. build id).")
 @click.option("--agent-framework", required=True, help='Agent framework, e.g. "langchain".')
 @click.option(
@@ -1297,6 +1479,7 @@ def cmd_eval(ctx: click.Context, **options: Any) -> None:
     # (``trustmodel --environment qa eval ...``) apply, like the other commands.
     root = ctx.find_root().obj or {}
     options["frameworks"] = list(options["frameworks"]) or None
+    options["runs"] = list(options["runs"]) or None
     options["environment"] = options["environment"] or root.get("environment", "production")
     options["base_url"] = options["base_url"] or root.get("base_url")
     ctx.exit(_run_eval(argparse.Namespace(**options)))
