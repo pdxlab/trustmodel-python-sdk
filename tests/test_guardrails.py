@@ -533,12 +533,12 @@ class TestAppliedArgs:
         # Original input unchanged.
         assert args == {"recipient": {"email": "x@y.z", "name": "Z"}, "body": "secret"}
 
-    def test_applied_args_tolerates_missing_paths(self):
+    def test_applied_args_missing_paths_raise(self):
+        # TRUS-2922: no longer skipped silently. A hand-built Decision defaults
+        # to source="edge", so a miss raises (see test_trus2922_redact_miss.py).
         d = Decision(verdict="redact", redactions=["nonexistent", "deep.missing.key"])
-        args = {"present": "ok"}
-        out = d.applied_args(args)
-        # No exception; output equals input.
-        assert out == {"present": "ok"}
+        with pytest.raises(ValidationError):
+            d.applied_args({"present": "ok"})
 
     def test_applied_args_no_redactions_is_passthrough_copy(self):
         d = Decision(verdict="allow")
