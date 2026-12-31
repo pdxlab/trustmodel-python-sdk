@@ -1842,7 +1842,12 @@ decision.applied_args({"recipient": {"email": "x@y.z", "name": "Z"}, "body": "..
 # {"recipient": {"email": None, "name": "Z"}, "body": None}
 ```
 
-The original input is never mutated. Missing intermediate keys are silently skipped (no exception when a redaction path doesn't match the payload).
+The original input is never mutated. Paths walk nested dicts, not lists. A path that isn't in `args` is never skipped silently (TRUS-2922):
+
+- **From Edge** (or any decision whose `source` isn't `"aurora"`), `applied_args()` raises `ValidationError` and returns nothing. Edge names only arguments that are present, so a miss means the field couldn't be redacted. Don't run the tool.
+- **From Aurora**, it returns the copy and logs one warning per call on the `trustmodel.models.guardrails` logger. A policy's redact path is sent even when the call has no such field, so a miss can be normal.
+
+The error and the warning name the paths, never the argument values.
 
 ### Edge ↔ Aurora payload differences
 

@@ -8,8 +8,13 @@ Independent of whether Edge or Aurora answered — callers branch on
 from __future__ import annotations
 
 import copy
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Mapping
+
+from ..exceptions import ValidationError
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -82,9 +87,20 @@ class Decision:
         """Return a deep copy of ``args`` with redacted JSON paths nulled.
 
         Paths use dotted notation (``"recipient.email"``) and traverse
-        nested mappings. Missing intermediate keys are silently skipped —
-        a redaction path that doesn't match the payload is a no-op, not
-        an error.
+        nested mappings, not lists.
+
+        A path that is not in ``args`` is never skipped silently (TRUS-2922):
+
+        * From Edge (or a decision whose ``source`` is not ``"aurora"``) it
+          raises :class:`~trustmodel.exceptions.ValidationError` and returns
+          nothing. Edge only names arguments that are present, so a miss
+          means the field could not be redacted. Do not run the tool.
+        * From Aurora it logs one warning per call on the
+          ``trustmodel.models.guardrails`` logger and returns the copy. A
+          policy's redact path is sent even when the call has no such
+          field, so a miss can be normal.
+
+        The error and the warning name the paths, never argument values.
 
         The original ``args`` is not mutated. The returned object is a
         deep copy that is safe to pass to a tool wrapper.
@@ -97,19 +113,43 @@ class Decision:
             # {"recipient": {"email": None, "name": "Z"}, "body": None}
         """
         out: dict[str, Any] = copy.deepcopy(dict(args))
-        for path in self.redactions:
-            if not path:
-                continue
+        paths = [p for p in self.redactions if p]
+        # Checked before anything is nulled, so ``["a", "a.b"]`` is not a miss.
+        missed = [p for p in paths if not _path_exists(out, p.split("."))]
+        if missed:
+            names = ", ".join(repr(p) for p in missed)
+            if self.source != "aurora":
+                raise ValidationError(
+                    f"applied_args(): {len(missed)} redaction path(s) are not in the "
+                    f"tool arguments, so they could not be redacted: {names}. "
+                    "Do not run the tool."
+                )
+            logger.warning(
+                "applied_args(): %d redaction path(s) from Aurora matched nothing in "
+                "the tool arguments, so nothing was redacted for them: %s. Check the "
+                "policy's redact paths.",
+                len(missed),
+                names,
+            )
+        for path in paths:
             _redact_path(out, path.split("."))
         return out
+
+
+def _path_exists(node: Any, segments: list[str]) -> bool:
+    """Whether ``segments`` walks through dicts to a key that is present."""
+    for segment in segments:
+        if not isinstance(node, dict) or segment not in node:
+            return False
+        node = node[segment]
+    return True
 
 
 def _redact_path(node: Any, segments: list[str]) -> None:
     """Walk ``segments`` into ``node`` and null the leaf.
 
-    Silently no-ops when:
-      * an intermediate segment is missing
-      * an intermediate value isn't a mapping (can't traverse)
+    No-ops when an intermediate segment is missing or isn't a dict;
+    ``applied_args`` has already raised or warned for those paths.
     """
     if not segments:
         return

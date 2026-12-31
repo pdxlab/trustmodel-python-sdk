@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v## [U
 
 ## [Unreleased]
 
+### Security
+
+- **`applied_args()` no longer skips a redaction path silently (TRUS-2922).**
+  A path that matched nothing in the arguments used to look like a successful
+  redaction, and the tool got the value. This is a behaviour change:
+  - After an **Edge** decision, or any decision whose `source` isn't
+    `"aurora"`, a path that isn't in the arguments raises `ValidationError`
+    and nothing is returned. Edge names only arguments that are present, so
+    this is always a mismatch, for example an argument whose own name
+    contains a dot (`"p.ssn"`). Don't run the tool.
+  - After an **Aurora** decision, it logs one warning per call on the
+    `trustmodel.models.guardrails` logger and returns the copy as before. A
+    policy's redact path is sent even when the call has no such field, so a
+    miss can be normal. This covers `$.<field>` paths, which the SDK doesn't
+    resolve.
+
+  The error and the warning name the paths only, never argument values.
+
 ### Added
 
 - **`trustmodel eval --suite` compares agent versions on fixed scenarios
